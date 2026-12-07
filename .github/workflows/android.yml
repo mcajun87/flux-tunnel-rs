@@ -1,0 +1,43 @@
+name: android-flclash
+
+# Android uses FlClash (the client already used by this project's owner).
+# This job packages the current official FlClash APK together with the
+# FluxTunnel subscription note, so a release contains both Windows and Android.
+#
+# If you later want a custom FlClash build (default subscription, branding),
+# replace this job with a Flutter/Go/Rust build of chen08209/FlClash with
+# patches applied.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download latest FlClash APKs
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/chen08209/FlClash/releases/latest"
+          curl -fsSL -H "User-Agent: flux-tunnel" "$api" -o release.json
+          mkdir -p dist
+          jq -r '.assets[] | select(.name | test("android-arm64\\.apk$")) | .browser_download_url' release.json | head -n1 | xargs -r curl -fL -o dist/FlClash-android-arm64.apk
+          jq -r '.assets[] | select(.name | test("android-armv7\\.apk$")) | .browser_download_url' release.json | head -n1 | xargs -r curl -fL -o dist/FlClash-android-armv7.apk
+          jq -r '.tag_name' release.json > dist/FLCLASH_VERSION.txt
+          cp docs/ANDROID.md dist/ANDROID.md
+          ls -lh dist
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluxtunnel-android-flclash
+          path: dist
+          if-no-files-found: error
