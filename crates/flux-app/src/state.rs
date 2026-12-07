@@ -1,0 +1,312 @@
+use crate::engine::EngineManager;
+use flux_core::{Node, Settings, Subscription};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex as StdMutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Manager};
+
+pub const DEFAULT_SUBSCRIPTION_URL: &str =
+    "https://raw.githubusercontent.com/mcajun87/free-node-aggregator/main/sub/sub.txt";
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LogLine {
+    pub ts: i64,
+    pub level: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Store {
+    #[serde(default = "default_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub subscriptions: Vec<Subscription>,
+    #[serde(default)]
+    pub settings: Settings,
+    #[serde(default)]
+    pub selected_node: Option<u64>,
+    #[serde(default)]
+    pub favorite_ids: HashSet<u64>,
+    /// Parsed nodes are persisted separately (nodes.json) because the list can
+    /// be tens of thousands of entries long.
+    #[serde(skip)]
+    pub nodes: Vec<Node>,
+    #[serde(default)]
+    pub installed_at: i64,
+    #[serde(default)]
+    pub initialized: bool,
+}
+
+fn default_version() -> u32 {
+    1
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            subscriptions: Vec::new(),
+            settings: Settings::default(),
+            selected_node: None,
+            favorite_ids: HashSet::new(),
+            nodes: Vec::new(),
+            installed_at: now_ts(),
+            initialized: false,
+        }
+    }
+}
+
+impl Store {
+    pub fn bootstrap(&mut self) {
+        if self.installed_at == 0 {
+            self.installed_at = now_ts();
+        }
+        if !self.initialized {
+            self.initialized = true;
+            if self.subscriptions.is_empty() {
+                let mut subscription = Subscription::new("免费节点聚合", DEFAULT_SUBSCRIPTION_URL);
+                subscription.auto_update_hours = self.settings.subscription_interval_hours.max(1);
+                self.subscriptions.push(subscription);
+            }
+        }
+    }
+
+    pub fn apply_favorites(&mut self) {
+        for node in &mut self.nodes {
+            node.favorite = self.favorite_ids.contains(&node.id);
+        }
+    }
+
+    pub fn stats(&self) -> StoreStats {
+        let mut per_protocol: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut countries: HashSet<String> = HashSet::new();
+        let mut supported = 0usize;
+        let mut tested = 0usize;
+        let mut alive = 0usize;
+        for node in &self.nodes {
+            *per_protocol
+                .entry(node.protocol.as_str().to_string())
+                .or_insert(0) += 1;
+            if let Some(country) = &node.country {
+                countries.insert(country.clone());
+            }
+            if node.supported() {
+                supported += 1;
+            }
+            if let Some(latency) = node.latency_ms {
+                tested += 1;
+                if latency > 0 {
+                    alive += 1;
+                }
+            }
+        }
+        StoreStats {
+            total: self.nodes.len(),
+            supported,
+            tested,
+            alive,
+            favorites: self.favorite_ids.len(),
+            subscriptions: self.subscriptions.len(),
+            countries: countries.len(),
+            per_protocol,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StoreStats {
+    pub total: usize,
+    pub supported: usize,
+    pub tested: usize,
+    pub alive: usize,
+    pub favorites: usize,
+    pub subscriptions: usize,
+    pub countries: usize,
+    pub per_protocol: std::collections::BTreeMap<String, usize>,
+}
+
+pub struct Paths {
+    pub data_dir: PathBuf,
+    pub runtime_dir: PathBuf,
+    pub config_file: PathBuf,
+    pub store_file: PathBuf,
+    pub nodes_file: PathBuf,
+    pub log_file: PathBuf,
+    pub resource_dir: Option<PathBuf>,
+    pub exe_dir: PathBuf,
+}
+
+impl Paths {
+    pub fn new(app: &AppHandle) -> anyhow::Result<Self> {
+        let data_dir = app.path().app_data_dir()?;
+        std::fs::create_dir_all(&data_dir)?;
+        let runtime_dir = data_dir.join("runtime");
+        std::fs::create_dir_all(&runtime_dir)?;
+        let resource_dir = app.path().resource_dir().ok();
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|p| p.to_path_buf()))
+            .unwrap_or_else(|| data_dir.clone());
+        Ok(Self {
+            config_file: runtime_dir.join("config.yaml"),
+            log_file: data_dir.join("engine.log"),
+            store_file: data_dir.join("store.json"),
+            nodes_file: data_dir.join("nodes.json"),
+            data_dir,
+            runtime_dir,
+            resource_dir,
+            exe_dir,
+        })
+    }
+
+    /// Locate the bundled proxy engine.
+    pub fn resolve_engine(&self, configured: &str) -> Option<PathBuf> {
+        let configured = configured.trim();
+        if !configured.is_empty() {
+            let path = PathBuf::from(configured);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+        if let Ok(path) = std::env::var("FLUX_ENGINE_PATH") {
+            let path = PathBuf::from(path);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+
+        let names: &[&str] = if cfg!(windows) {
+            &["clash-rs.exe", "clash-rs"]
+        } else {
+            &["clash-rs", "clash-rs.exe"]
+        };
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Some(resource_dir) = &self.resource_dir {
+            dirs.push(resource_dir.join("resources").join("engine"));
+            dirs.push(resource_dir.join("engine"));
+        }
+        dirs.push(self.exe_dir.join("resources").join("engine"));
+        dirs.push(self.exe_dir.join("engine"));
+        dirs.push(self.exe_dir.clone());
+        if let Ok(cwd) = std::env::current_dir() {
+            dirs.push(cwd.join("resources").join("engine"));
+            dirs.push(cwd.join("crates").join("flux-app").join("resources").join("engine"));
+        }
+        dirs.push(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("resources")
+                .join("engine"),
+        );
+
+        for dir in dirs {
+            for name in names {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+}
+
+pub struct AppState {
+    pub paths: Paths,
+    pub store: tokio::sync::RwLock<Store>,
+    pub engine: tokio::sync::Mutex<EngineManager>,
+    pub http: reqwest::Client,
+    pub logs: StdMutex<VecDeque<LogLine>>,
+    pub persist_lock: tokio::sync::Mutex<()>,
+    pub boot_ts: i64,
+    pub testing: std::sync::atomic::AtomicBool,
+    pub cancel_tests: std::sync::atomic::AtomicBool,
+}
+
+impl AppState {
+    pub fn new(paths: Paths, store: Store, http: reqwest::Client) -> Self {
+        Self {
+            paths,
+            store: tokio::sync::RwLock::new(store),
+            engine: tokio::sync::Mutex::new(EngineManager::new()),
+            http,
+            logs: StdMutex::new(VecDeque::with_capacity(600)),
+            persist_lock: tokio::sync::Mutex::new(()),
+            boot_ts: now_ts(),
+            testing: std::sync::atomic::AtomicBool::new(false),
+            cancel_tests: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+
+    pub async fn persist(&self) -> anyhow::Result<()> {
+        let _guard = self.persist_lock.lock().await;
+        let (store_bytes, nodes_bytes) = {
+            let store = self.store.read().await;
+            (
+                serde_json::to_vec_pretty(&*store)?,
+                serde_json::to_vec(&store.nodes)?,
+            )
+        };
+        tokio::fs::write(&self.paths.store_file, store_bytes).await?;
+        tokio::fs::write(&self.paths.nodes_file, nodes_bytes).await?;
+        Ok(())
+    }
+
+    pub async fn persist_store(&self) -> anyhow::Result<()> {
+        let _guard = self.persist_lock.lock().await;
+        let bytes = {
+            let store = self.store.read().await;
+            serde_json::to_vec_pretty(&*store)?
+        };
+        tokio::fs::write(&self.paths.store_file, bytes).await?;
+        Ok(())
+    }
+
+    pub fn push_log(&self, app: &AppHandle, level: &str, message: impl Into<String>) {
+        let line = LogLine {
+            ts: now_ts(),
+            level: level.to_string(),
+            message: message.into(),
+        };
+        if let Ok(mut logs) = self.logs.lock() {
+            logs.push_back(line.clone());
+            while logs.len() > 600 {
+                logs.pop_front();
+            }
+        }
+        let _ = app.emit("log", line);
+    }
+
+    pub fn recent_logs(&self, limit: usize) -> Vec<LogLine> {
+        let Ok(logs) = self.logs.lock() else {
+            return Vec::new();
+        };
+        let skip = logs.len().saturating_sub(limit);
+        logs.iter().skip(skip).cloned().collect()
+    }
+}
+
+pub fn load_store(paths: &Paths) -> Store {
+    let mut store = std::fs::read_to_string(&paths.store_file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Store>(&text).ok())
+        .unwrap_or_default();
+    if let Ok(text) = std::fs::read_to_string(&paths.nodes_file) {
+        if let Ok(nodes) = serde_json::from_str::<Vec<Node>>(&text) {
+            store.nodes = nodes;
+        }
+    }
+    store.apply_favorites();
+    store.bootstrap();
+    store
+}
+
+pub fn now_ts() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+use tauri::Emitter;

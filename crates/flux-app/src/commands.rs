@@ -1,0 +1,784 @@
+use crate::engine::{self, EngineInfo};
+use crate::state::{AppState, LogLine, StoreStats};
+use crate::subscription::{self, RefreshReport};
+use flux_core::{Node, Settings, Subscription};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::cmp::Ordering;
+use std::sync::atomic::Ordering as AtomicOrdering;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tokio::sync::Semaphore;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StateDto {
+    pub version: String,
+    pub engine: EngineInfo,
+    pub settings: Settings,
+    pub subscriptions: Vec<Subscription>,
+    pub selected_node: Option<u64>,
+    pub stats: StoreStats,
+    pub logs: Vec<LogLine>,
+    pub data_dir: String,
+    pub boot_ts: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NodeDto {
+    pub id: u64,
+    pub name: String,
+    pub protocol: String,
+    pub server: String,
+    pub port: u16,
+    pub latency_ms: Option<u32>,
+    pub speed_bps: Option<u64>,
+    pub favorite: bool,
+    pub country: Option<String>,
+    pub subscription_id: String,
+    pub supported: bool,
+    pub tag: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NodePage {
+    pub total: usize,
+    pub offset: usize,
+    pub limit: usize,
+    pub items: Vec<NodeDto>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(default)]
+pub struct NodeQuery {
+    pub search: String,
+    pub protocol: String,
+    pub subscription: String,
+    pub status: String,
+    pub sort: String,
+    pub favorites_only: bool,
+    pub offset: usize,
+    pub limit: usize,
+}
+
+impl NodeQuery {
+    fn normalized_limit(&self) -> usize {
+        self.limit.clamp(1, 500)
+    }
+}
+
+fn node_dto(node: &Node) -> NodeDto {
+    NodeDto {
+        id: node.id,
+        name: node.name.clone(),
+        protocol: node.protocol.as_str().to_string(),
+        server: node.server.clone(),
+        port: node.port,
+        latency_ms: node.latency_ms,
+        speed_bps: node.speed_bps,
+        favorite: node.favorite,
+        country: node.country.clone(),
+        subscription_id: node.subscription_id.clone(),
+        supported: node.supported(),
+        tag: node.tag.clone(),
+    }
+}
+
+fn matches(node: &Node, query: &NodeQuery, needle: &str) -> bool {
+    if !query.protocol.is_empty() && node.protocol.as_str() != query.protocol {
+        return false;
+    }
+    if !query.subscription.is_empty() && node.subscription_id != query.subscription {
+        return false;
+    }
+    if query.favorites_only && !node.favorite {
+        return false;
+    }
+    match query.status.as_str() {
+        "alive" => {
+            if node.latency_ms.unwrap_or(0) == 0 {
+                return false;
+            }
+        }
+        "dead" => {
+            if node.latency_ms != Some(0) {
+                return false;
+            }
+        }
+        "untested" => {
+            if node.latency_ms.is_some() {
+                return false;
+            }
+        }
+        "supported" => {
+            if !node.supported() {
+                return false;
+            }
+        }
+        _ => {}
+    }
+    if needle.is_empty() {
+        return true;
+    }
+    node.name.to_lowercase().contains(needle)
+        || node.server.to_lowercase().contains(needle)
+        || node
+            .country
+            .as_deref()
+            .map(|country| country.to_lowercase().contains(needle))
+            .unwrap_or(false)
+}
+
+#[tauri::command]
+pub async fn get_state(app: AppHandle, state: State<'_, AppState>) -> Result<StateDto, String> {
+    let engine_info = engine::engine_info(&app).await;
+    let (settings, subscriptions, selected_node, stats, data_dir) = {
+        let store = state.store.read().await;
+        (
+            store.settings.clone(),
+            store.subscriptions.clone(),
+            store.selected_node,
+            store.stats(),
+            state.paths.data_dir.display().to_string(),
+        )
+    };
+    Ok(StateDto {
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        engine: engine_info,
+        settings,
+        subscriptions,
+        selected_node,
+        stats,
+        logs: state.recent_logs(200),
+        data_dir,
+        boot_ts: state.boot_ts,
+    })
+}
+
+#[tauri::command]
+pub async fn query_nodes(
+    state: State<'_, AppState>,
+    query: NodeQuery,
+) -> Result<NodePage, String> {
+    let store = state.store.read().await;
+    let needle = query.search.trim().to_lowercase();
+    let limit = query.normalized_limit();
+    let mut filtered: Vec<&Node> = store
+        .nodes
+        .iter()
+        .filter(|node| matches(node, &query, &needle))
+        .collect();
+    match query.sort.as_str() {
+        "name" => filtered.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.id.cmp(&b.id))
+        }),
+        "latency" => filtered.sort_by(|a, b| match (a.latency_ms, b.latency_ms) {
+            (Some(x), Some(y)) => {
+                let x = if x == 0 { u32::MAX } else { x };
+                let y = if y == 0 { u32::MAX } else { y };
+                x.cmp(&y)
+            }
+            (Some(x), None) => {
+                if x == 0 {
+                    Ordering::Greater
+                } else {
+                    Ordering::Less
+                }
+            }
+            (None, Some(y)) => {
+                if y == 0 {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                }
+            }
+            (None, None) => Ordering::Equal,
+        }),
+        "country" => filtered.sort_by(|a, b| {
+            a.country
+                .as_deref()
+                .unwrap_or("ZZ")
+                .cmp(b.country.as_deref().unwrap_or("ZZ"))
+                .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        }),
+        _ => {}
+    }
+    let total = filtered.len();
+    let offset = query.offset.min(total);
+    let items = filtered
+        .iter()
+        .skip(offset)
+        .take(limit)
+        .map(|node| node_dto(node))
+        .collect();
+    Ok(NodePage {
+        total,
+        offset,
+        limit,
+        items,
+    })
+}
+
+#[tauri::command]
+pub async fn node_ids(state: State<'_, AppState>, query: NodeQuery) -> Result<Vec<u64>, String> {
+    let store = state.store.read().await;
+    let needle = query.search.trim().to_lowercase();
+    let limit = if query.limit == 0 { 500 } else { query.limit.min(2000) };
+    Ok(store
+        .nodes
+        .iter()
+        .filter(|node| matches(node, &query, &needle))
+        .take(limit)
+        .map(|node| node.id)
+        .collect())
+}
+
+#[tauri::command]
+pub async fn get_node_detail(
+    state: State<'_, AppState>,
+    id: u64,
+) -> Result<Value, String> {
+    let store = state.store.read().await;
+    let node = store
+        .nodes
+        .iter()
+        .find(|node| node.id == id)
+        .ok_or_else(|| "节点不存在".to_string())?;
+    Ok(json!({
+        "node": node_dto(node),
+        "raw": node.raw.clone(),
+        "clash": node.clash.clone(),
+    }))
+}
+
+#[tauri::command]
+pub async fn select_node(app: AppHandle, state: State<'_, AppState>, id: u64) -> Result<(), String> {
+    let supported = {
+        let store = state.store.read().await;
+        store
+            .nodes
+            .iter()
+            .find(|node| node.id == id)
+            .map(|node| node.supported())
+            .ok_or_else(|| "节点不存在".to_string())?
+    };
+    if !supported {
+        return Err("该节点协议暂不受 Rust 引擎支持（SSR / HTTP 代理）".to_string());
+    }
+    engine::select_node(&app, id).await?;
+    let _ = app.emit("selected", json!({ "id": id }));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_favorite(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: u64,
+    favorite: bool,
+) -> Result<(), String> {
+    {
+        let mut store = state.store.write().await;
+        if favorite {
+            store.favorite_ids.insert(id);
+        } else {
+            store.favorite_ids.remove(&id);
+        }
+        if let Some(node) = store.nodes.iter_mut().find(|node| node.id == id) {
+            node.favorite = favorite;
+        }
+    }
+    state.persist_store().await.map_err(|error| error.to_string())?;
+    let _ = app.emit("favorite", json!({ "id": id, "favorite": favorite }));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn test_delays(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<u64>,
+    url: Option<String>,
+) -> Result<usize, String> {
+    let info = engine::engine_info(&app).await;
+    if info.status != engine::EngineStatus::Running {
+        return Err("请先启动引擎再测速".to_string());
+    }
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    if state.testing.swap(true, AtomicOrdering::SeqCst) {
+        return Err("已有测速任务正在运行".to_string());
+    }
+    state.cancel_tests.store(false, AtomicOrdering::SeqCst);
+
+    let (test_url, timeout_ms, concurrency) = {
+        let store = state.store.read().await;
+        (
+            url.unwrap_or_else(|| store.settings.test_url.clone()),
+            store.settings.test_timeout_ms.clamp(1000, 20000),
+            store.settings.test_concurrency.clamp(1, 64),
+        )
+    };
+    let ids: Vec<u64> = ids.into_iter().take(2000).collect();
+    let total = ids.len();
+    let semaphore = Arc::new(Semaphore::new(concurrency));
+
+    tauri::async_runtime::spawn(async move {
+        let mut handles = Vec::new();
+        for id in ids {
+            if app
+                .state::<AppState>()
+                .cancel_tests
+                .load(AtomicOrdering::SeqCst)
+            {
+                break;
+            }
+            let app = app.clone();
+            let semaphore = semaphore.clone();
+            let test_url = test_url.clone();
+            handles.push(tauri::async_runtime::spawn(async move {
+                let Ok(_permit) = semaphore.acquire().await else {
+                    return;
+                };
+                let result = engine::proxy_delay(&app, id, &test_url, timeout_ms).await;
+                let state = app.state::<AppState>();
+                {
+                    let mut store = state.store.write().await;
+                    if let Some(node) = store.nodes.iter_mut().find(|node| node.id == id) {
+                        node.latency_ms = Some(result.as_ref().map(|delay| *delay).unwrap_or(0));
+                    }
+                }
+                let _ = app.emit(
+                    "delay",
+                    json!({
+                        "id": id,
+                        "latency": result.as_ref().ok(),
+                        "ok": result.is_ok(),
+                        "error": result.err(),
+                    }),
+                );
+            }));
+        }
+        for handle in handles {
+            let _ = handle.await;
+        }
+        let state = app.state::<AppState>();
+        state.testing.store(false, AtomicOrdering::SeqCst);
+        let _ = state.persist().await;
+        let _ = app.emit("test-done", json!({ "count": total }));
+    });
+
+    Ok(total)
+}
+
+#[tauri::command]
+pub async fn cancel_tests(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state.cancel_tests.store(true, AtomicOrdering::SeqCst);
+    let _ = app.emit("test-cancel", json!({}));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn auto_select_fastest(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<u64>, String> {
+    let best = {
+        let store = state.store.read().await;
+        store
+            .nodes
+            .iter()
+            .filter(|node| node.supported())
+            .filter_map(|node| node.latency_ms.filter(|latency| *latency > 0).map(|latency| (node.id, latency)))
+            .min_by_key(|(_, latency)| *latency)
+            .map(|(id, _)| id)
+    };
+    if let Some(id) = best {
+        engine::select_node(&app, id).await?;
+        let _ = app.emit("selected", json!({ "id": id }));
+        Ok(Some(id))
+    } else {
+        Err("还没有可用测速结果，请先测速".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn add_subscription(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    url: String,
+    auto_update_hours: Option<u32>,
+) -> Result<Subscription, String> {
+    let url = url.trim().to_string();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("订阅链接必须以 http:// 或 https:// 开头".to_string());
+    }
+    let mut subscription = Subscription::new(if name.trim().is_empty() { "新订阅" } else { name.trim() }, url);
+    if let Some(hours) = auto_update_hours {
+        subscription.auto_update_hours = hours.min(168);
+    }
+    {
+        let mut store = state.store.write().await;
+        if store.subscriptions.iter().any(|entry| entry.url == subscription.url) {
+            return Err("该订阅已存在".to_string());
+        }
+        store.subscriptions.push(subscription.clone());
+    }
+    state.persist_store().await.map_err(|error| error.to_string())?;
+    let _ = app.emit("subscriptions", json!(null));
+
+    let app2 = app.clone();
+    let id = subscription.id.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = subscription::refresh_subscription(app2.clone(), id.clone()).await {
+            let state = app2.state::<AppState>();
+            state.push_log(&app2, "error", format!("订阅更新失败: {error}"));
+            let mut store = state.store.write().await;
+            if let Some(entry) = store.subscriptions.iter_mut().find(|entry| entry.id == id) {
+                entry.last_error = Some(error);
+            }
+        }
+    });
+    Ok(subscription)
+}
+
+#[tauri::command]
+pub async fn update_subscription(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<RefreshReport, String> {
+    match subscription::refresh_subscription(app.clone(), id.clone()).await {
+        Ok(report) => Ok(report),
+        Err(error) => {
+            let mut store = state.store.write().await;
+            if let Some(entry) = store.subscriptions.iter_mut().find(|entry| entry.id == id) {
+                entry.last_error = Some(error.clone());
+            }
+            drop(store);
+            let _ = state.persist_store().await;
+            let _ = app.emit("subscriptions", json!(null));
+            Err(error)
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn delete_subscription(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    {
+        let mut store = state.store.write().await;
+        store.subscriptions.retain(|entry| entry.id != id);
+        store.nodes.retain(|node| node.subscription_id != id);
+        if let Some(selected) = store.selected_node {
+            if !store.nodes.iter().any(|node| node.id == selected) {
+                store.selected_node = None;
+            }
+        }
+    }
+    state.persist().await.map_err(|error| error.to_string())?;
+    let _ = app.emit("subscriptions", json!(null));
+    let _ = app.emit("nodes-changed", json!({}));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn import_subscription(
+    app: AppHandle,
+    name: String,
+    content: String,
+) -> Result<RefreshReport, String> {
+    subscription::import_subscription_text(
+        app,
+        if name.trim().is_empty() {
+            "本地导入".to_string()
+        } else {
+            name.trim().to_string()
+        },
+        content,
+        "local://import".to_string(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn refresh_all(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<RefreshReport>, String> {
+    let ids: Vec<String> = {
+        let store = state.store.read().await;
+        store
+            .subscriptions
+            .iter()
+            .filter(|subscription| subscription.enabled && subscription.source == "remote")
+            .map(|subscription| subscription.id.clone())
+            .collect()
+    };
+    let mut reports = Vec::new();
+    for id in ids {
+        match subscription::refresh_subscription(app.clone(), id).await {
+            Ok(report) => reports.push(report),
+            Err(error) => {
+                let state = state.inner();
+                state.push_log(&app, "warn", format!("刷新订阅失败: {error}"));
+            }
+        }
+    }
+    Ok(reports)
+}
+
+#[tauri::command]
+pub async fn update_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: Settings,
+) -> Result<Value, String> {
+    let mut next = settings;
+    next.mixed_port = next.mixed_port.clamp(1, 65535);
+    next.controller_port = next.controller_port.clamp(1, 65535);
+    next.test_concurrency = next.test_concurrency.clamp(1, 64);
+    next.test_timeout_ms = next.test_timeout_ms.clamp(1000, 20000);
+    next.mode = match next.mode.as_str() {
+        "global" | "direct" | "rule" => next.mode.clone(),
+        _ => "rule".to_string(),
+    };
+
+    let restart_required = {
+        let store = state.store.read().await;
+        let old = &store.settings;
+        old.mixed_port != next.mixed_port
+            || old.controller_port != next.controller_port
+            || old.secret != next.secret
+            || old.allow_lan != next.allow_lan
+            || old.tun_enable != next.tun_enable
+            || old.ipv6 != next.ipv6
+            || old.dns_servers != next.dns_servers
+            || old.custom_rules != next.custom_rules
+            || old.max_engine_nodes != next.max_engine_nodes
+            || old.engine_path != next.engine_path
+            || old.log_level != next.log_level
+    };
+
+    if next.auto_launch {
+        let _ = crate::sysproxy::set_autostart(true);
+    } else {
+        let _ = crate::sysproxy::set_autostart(false);
+    }
+
+    {
+        let mut store = state.store.write().await;
+        store.settings = next.clone();
+    }
+    state.persist_store().await.map_err(|error| error.to_string())?;
+    let _ = engine::set_mode(&app, &next.mode).await;
+    let _ = app.emit("settings", json!(next));
+    Ok(json!({ "restart_required": restart_required }))
+}
+
+#[tauri::command]
+pub async fn set_system_proxy(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    let port = {
+        let store = state.store.read().await;
+        store.settings.mixed_port
+    };
+    if enabled {
+        let info = engine::engine_info(&app).await;
+        if info.status != engine::EngineStatus::Running {
+            return Err("请先启动引擎".to_string());
+        }
+    }
+    crate::sysproxy::set_system_proxy(enabled, port)?;
+    {
+        let mut store = state.store.write().await;
+        store.settings.system_proxy = enabled;
+    }
+    state.persist_store().await.map_err(|error| error.to_string())?;
+    let _ = app.emit("system-proxy", json!({ "enabled": enabled }));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_tun(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    {
+        let mut store = state.store.write().await;
+        store.settings.tun_enable = enabled;
+    }
+    state.persist_store().await.map_err(|error| error.to_string())?;
+    let info = engine::engine_info(&app).await;
+    if info.status == engine::EngineStatus::Running {
+        engine::restart_engine(&app).await?;
+    }
+    let _ = app.emit("settings", json!({ "tun_enable": enabled }));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_mode(app: AppHandle, mode: String) -> Result<(), String> {
+    engine::set_mode(&app, &mode).await?;
+    let _ = app.emit("mode", json!({ "mode": mode }));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn start_engine(app: AppHandle) -> Result<(), String> {
+    engine::start_engine(app).await
+}
+
+#[tauri::command]
+pub async fn stop_engine(app: AppHandle) -> Result<(), String> {
+    engine::stop_engine(&app).await
+}
+
+#[tauri::command]
+pub async fn restart_engine(app: AppHandle) -> Result<(), String> {
+    engine::restart_engine(&app).await
+}
+
+#[tauri::command]
+pub async fn get_logs(state: State<'_, AppState>, limit: Option<usize>) -> Result<Vec<LogLine>, String> {
+    Ok(state.recent_logs(limit.unwrap_or(400).min(600)))
+}
+
+#[tauri::command]
+pub async fn clear_logs(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Ok(mut logs) = state.logs.lock() {
+        logs.clear();
+    }
+    let _ = app.emit("logs-cleared", json!({}));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
+    let path = state.paths.data_dir.clone();
+    open_path(&path)
+}
+
+#[tauri::command]
+pub async fn export_config(state: State<'_, AppState>) -> Result<String, String> {
+    let source = state.paths.config_file.clone();
+    if !source.exists() {
+        return Err("尚未生成配置文件，请先启动一次引擎".to_string());
+    }
+    let target = state.paths.data_dir.join("config-export.yaml");
+    tokio::fs::copy(&source, &target)
+        .await
+        .map_err(|error| format!("导出失败: {error}"))?;
+    Ok(target.display().to_string())
+}
+
+#[tauri::command]
+pub async fn quit_app(app: AppHandle) -> Result<(), String> {
+    let _ = crate::sysproxy::set_system_proxy(false, 0);
+    app.exit(0);
+    Ok(())
+}
+
+fn open_path(path: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer")
+            .arg(path)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub async fn bootstrap(app: AppHandle) {
+    let state = app.state::<AppState>();
+    let mut seeded = false;
+    if let Ok(seed_path) = std::env::var("FLUX_SEED_FILE") {
+        let empty = state.store.read().await.nodes.is_empty();
+        if empty {
+            if let Ok(content) = tokio::fs::read_to_string(&seed_path).await {
+                match subscription::import_subscription_text(
+                    app.clone(),
+                    "本地导入".to_string(),
+                    content,
+                    format!("local://{seed_path}"),
+                )
+                .await
+                {
+                    Ok(report) => {
+                        seeded = true;
+                        state.push_log(
+                            &app,
+                            "info",
+                            format!("已载入本地种子订阅：{} 个节点", report.node_count),
+                        );
+                    }
+                    Err(error) => state.push_log(&app, "error", format!("载入种子订阅失败: {error}")),
+                }
+            }
+        }
+    }
+
+    if !seeded {
+        let due = {
+            let store = state.store.read().await;
+            store
+                .subscriptions
+                .iter()
+                .find(|subscription| {
+                    subscription.enabled
+                        && subscription.source == "remote"
+                        && subscription.last_updated.is_none()
+                })
+                .map(|subscription| subscription.id.clone())
+        };
+        if let Some(id) = due {
+            let app2 = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let state = app2.state::<AppState>();
+                state.push_log(&app2, "info", "首次启动，正在拉取默认订阅…");
+                if let Err(error) = subscription::refresh_subscription(app2.clone(), id.clone()).await {
+                    state.push_log(&app2, "warn", format!("默认订阅拉取失败: {error}"));
+                    let mut store = state.store.write().await;
+                    if let Some(entry) = store.subscriptions.iter_mut().find(|entry| entry.id == id) {
+                        entry.last_error = Some(error);
+                    }
+                }
+            });
+        }
+    }
+
+    let auto_connect = {
+        let store = state.store.read().await;
+        store.settings.auto_connect
+    };
+    let skip_engine = std::env::var("FLUX_NO_ENGINE").map(|v| v == "1").unwrap_or(false);
+    if auto_connect && !skip_engine {
+        if let Err(error) = engine::start_engine(app.clone()).await {
+            state.push_log(&app, "error", format!("自动连接失败: {error}"));
+        }
+    }
+    let _ = app.emit("ready", json!({}));
+}

@@ -1,0 +1,1292 @@
+const tauri = window.__TAURI__ || {};
+const invoke = tauri.core?.invoke || tauri.invoke;
+const listen = tauri.event?.listen || tauri.listen;
+
+const ROW_HEIGHT = 58;
+const PAGE_SIZE = 200;
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+
+const app = {
+  state: null,
+  page: "home",
+  selected: null,
+  selectedDetailId: null,
+  settingsDirty: false,
+  logs: [],
+  traffic: [],
+  lastTraffic: null,
+  testing: false,
+  testTotal: 0,
+  testDone: 0,
+  nodeList: null,
+  renderQueued: false,
+};
+
+/* ------------------------------------------------------------------ */
+/* formatting                                                          */
+/* ------------------------------------------------------------------ */
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function fmtBytes(value) {
+  const n = Number(value) || 0;
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2)} ${units[i]}`;
+}
+
+function fmtSpeed(value) {
+  return `${fmtBytes(value)}/s`;
+}
+
+function fmtNum(value) {
+  return new Intl.NumberFormat("zh-CN").format(Number(value) || 0);
+}
+
+function timeAgo(ts) {
+  if (!ts) return "从未";
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+  if (diff < 60) return "刚刚";
+  if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+  return `${Math.floor(diff / 86400)} 天前`;
+}
+
+function clock(ts) {
+  const date = new Date((Number(ts) || 0) * 1000);
+  return date.toLocaleTimeString("zh-CN", { hour12: false });
+}
+
+function latencyClass(ms) {
+  if (ms === null || ms === undefined) return "";
+  if (ms === 0) return "bad";
+  if (ms < 350) return "good";
+  if (ms < 900) return "medium";
+  return "bad";
+}
+
+function latencyText(ms) {
+  if (ms === null || ms === undefined) return "未测速";
+  if (ms === 0) return "不可用";
+  return `${ms} ms`;
+}
+
+function protoLabel(protocol) {
+  const map = {
+    vless: "VLESS",
+    vmess: "VMess",
+    trojan: "Trojan",
+    ss: "SS",
+    hysteria2: "HY2",
+    tuic: "TUIC",
+    wireguard: "WG",
+    ssr: "SSR",
+    http: "HTTP",
+    socks5: "SOCKS5",
+  };
+  return map[protocol] || String(protocol || "?").toUpperCase();
+}
+
+function flagEmoji(country) {
+  if (!country || country.length !== 2) return "";
+  const code = country.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code)) return "";
+  return String.fromCodePoint(...[...code].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65));
+}
+
+function nodeFlag(node) {
+  const name = node.name || "";
+  if (/^[\u{1F1E6}-\u{1F1FF}]{2}/u.test(name)) return "";
+  return flagEmoji(node.country);
+}
+
+function engineRunning() {
+  return app.state?.engine?.status === "running";
+}
+function engineStarting() {
+  return app.state?.engine?.status === "starting";
+}
+
+/* ------------------------------------------------------------------ */
+/* bootstrap                                                           */
+/* ------------------------------------------------------------------ */
+
+document.addEventListener("DOMContentLoaded", init);
+
+async function init() {
+  if (!invoke) {
+    document.body.innerHTML =
+      '<div style="padding:40px;font-family:sans-serif;color:#ddd">请通过 FluxTunnel 桌面应用打开此页面。</div>';
+    return;
+  }
+  app.nodeList = new NodeList();
+  bindNavigation();
+  bindHome();
+  bindProxyToolbar();
+  bindSubscriptions();
+  bindRules();
+  bindSettings();
+  bindLogs();
+  bindModal();
+  bindKeyboard();
+  await refreshState();
+  await refreshSelected(true);
+  renderAll();
+  await setupEvents();
+  setInterval(() => {
+    if (!app.settingsDirty) refreshState().catch(() => {});
+  }, 12000);
+  setInterval(() => {
+    if (app.page === "proxies") app.nodeList.render();
+  }, 30000);
+}
+
+async function refreshState() {
+  const state = await invoke("get_state");
+  app.state = state;
+  if (!app.logs.length && Array.isArray(state.logs) && state.logs.length) {
+    app.logs = state.logs.slice(-400);
+  }
+  applyTheme(state.settings?.theme);
+  renderAll();
+}
+
+async function refreshSelected(force = false) {
+  const id = app.state?.selected_node;
+  if (!id) {
+    app.selected = null;
+    app.selectedDetailId = null;
+    return;
+  }
+  if (!force && app.selectedDetailId === id) return;
+  try {
+    const detail = await invoke("get_node_detail", { id });
+    app.selected = detail.node;
+    app.selectedDetailId = id;
+  } catch {
+    app.selected = null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* rendering                                                           */
+/* ------------------------------------------------------------------ */
+
+function renderAll() {
+  renderEngine();
+  renderHome();
+  renderStats();
+  renderSubscriptions();
+  renderRules();
+  renderSettings();
+  renderAbout();
+  renderLogs();
+  renderTopbar();
+}
+
+function renderEngine() {
+  const engine = app.state?.engine;
+  const status = engine?.status || "stopped";
+  const dot = $("#engine-dot");
+  const topDot = $("#top-dot");
+  const pillTitle = $("#engine-pill-title");
+  const pillSub = $("#engine-pill-sub");
+  const topText = $("#top-status-text");
+  dot.className = `dot ${status}`;
+  topDot.className = `dot ${status}`;
+  const labels = {
+    running: ["已连接", `混合端口 ${engine?.mixed_port || "—"}`],
+    starting: ["连接中…", "正在启动内核"],
+    stopping: ["停止中…", "正在关闭内核"],
+    stopped: ["已停止", "引擎未运行"],
+    error: ["引擎错误", engine?.error || "启动失败"],
+  };
+  const [title, sub] = labels[status] || labels.stopped;
+  pillTitle.textContent = title;
+  pillSub.textContent = sub;
+  topText.textContent = title;
+  $("#top-toggle").textContent =
+    status === "running" ? "停止" : status === "starting" ? "连接中…" : "启动";
+  $("#top-toggle").disabled = status === "starting" || status === "stopping";
+  const connectLabel = $("#connect-label");
+  connectLabel.textContent =
+    status === "running" ? "断开连接" : status === "starting" ? "连接中…" : "连接";
+  $("#connect-btn").disabled = status === "starting" || status === "stopping";
+  $("#connect-btn").classList.toggle("primary", status !== "running");
+  $("#connect-btn").classList.toggle("ghost", status === "running");
+}
+
+function renderTopbar() {
+  renderEngine();
+}
+
+function renderHome() {
+  const engine = app.state?.engine;
+  const node = app.selected;
+  $("#home-node-name").textContent = node?.name || "未选择节点";
+  $("#home-node-addr").textContent = node ? `${node.server}:${node.port}` : "--";
+  const proto = $("#home-node-proto");
+  proto.textContent = node ? protoLabel(node.protocol) : "—";
+  proto.className = "badge ghost";
+  const latency = $("#home-node-latency");
+  latency.textContent = latencyText(node?.latency_ms);
+  latency.className = `latency-pill ${latencyClass(node?.latency_ms)}`;
+
+  const mode = app.state?.settings?.mode || "rule";
+  $$("#mode-segmented button").forEach((button) => {
+    button.classList.toggle("active", button.dataset.mode === mode);
+  });
+  const settings = app.state?.settings || {};
+  $("#sw-system-proxy").checked = !!settings.system_proxy;
+  $("#sw-tun").checked = !!settings.tun_enable;
+  $("#sw-auto-connect").checked = !!settings.auto_connect;
+  $("#sw-system-proxy").disabled = !engineRunning() && !settings.system_proxy;
+
+  const logs = app.logs.slice(-3);
+  $("#home-logs").innerHTML =
+    logs
+      .map((line) => `<div><span style="color:var(--muted-2)">${clock(line.ts)}</span> ${escapeHtml(line.message)}</div>`)
+      .join("") || '<div style="color:var(--muted-2)">暂无日志</div>';
+}
+
+function renderStats() {
+  const stats = app.state?.stats;
+  if (!stats) return;
+  $("#stat-total").textContent = fmtNum(stats.total);
+  $("#stat-supported").textContent = fmtNum(stats.supported);
+  $("#stat-alive").textContent = fmtNum(stats.alive);
+  $("#stat-tested").textContent = fmtNum(stats.tested);
+  $("#stat-subs").textContent = fmtNum(stats.subscriptions);
+  $("#stat-countries").textContent = fmtNum(stats.countries);
+  $("#stat-favorites").textContent = fmtNum(stats.favorites);
+  $("#nav-node-count").textContent = stats.total > 999 ? `${Math.round(stats.total / 1000)}k` : fmtNum(stats.total);
+}
+
+function renderSubscriptions() {
+  const subs = app.state?.subscriptions || [];
+  const list = $("#sub-list");
+  if (!subs.length) {
+    list.innerHTML =
+      '<div class="card" style="grid-column:1/-1;text-align:center;color:var(--muted);padding:40px">还没有订阅，点击右上角「添加订阅」开始。</div>';
+    return;
+  }
+  list.innerHTML = subs
+    .map(
+      (sub) => `
+    <div class="card sub-card" data-sub-id="${escapeHtml(sub.id)}">
+      <div class="sub-top">
+        <div>
+          <div class="sub-name">${escapeHtml(sub.name)}</div>
+          <div class="sub-url">${escapeHtml(sub.url)}</div>
+        </div>
+        <span class="sub-source">${sub.source === "file" ? "LOCAL" : "REMOTE"}</span>
+      </div>
+      <div class="sub-stats">
+        <span><b>${fmtNum(sub.node_count)}</b> 节点</span>
+        <span>更新 <b>${timeAgo(sub.last_updated)}</b></span>
+        <span>每 <b>${sub.auto_update_hours || 0}h</b></span>
+      </div>
+      ${
+        sub.last_error
+          ? `<div class="sub-error">${escapeHtml(sub.last_error)}</div>`
+          : ""
+      }
+      <div class="sub-actions">
+        <button class="btn ghost small" data-sub-action="update">更新</button>
+        <button class="btn ghost small" data-sub-action="copy">复制链接</button>
+        <button class="btn ghost small" data-sub-action="delete" style="color:var(--danger)">删除</button>
+      </div>
+    </div>`
+    )
+    .join("");
+}
+
+function renderRules() {
+  const mode = app.state?.settings?.mode || "rule";
+  $$("#rule-mode-grid .mode-card").forEach((card) => {
+    card.classList.toggle("active", card.dataset.mode === mode);
+  });
+  if (!app.settingsDirty) {
+    $("#custom-rules").value = (app.state?.settings?.custom_rules || []).join("\n");
+  }
+}
+
+function renderSettings() {
+  if (!app.state || app.settingsDirty) return;
+  const s = app.state.settings;
+  $("#set-mixed-port").value = s.mixed_port;
+  $("#set-controller-port").value = s.controller_port;
+  $("#set-log-level").value = s.log_level;
+  $("#set-allow-lan").checked = !!s.allow_lan;
+  $("#set-ipv6").checked = !!s.ipv6;
+  $("#set-dns").value = (s.dns_servers || []).join(", ");
+  $("#set-engine-path").value = s.engine_path || "";
+  $("#set-test-url").value = s.test_url;
+  $("#set-test-timeout").value = s.test_timeout_ms;
+  $("#set-test-concurrency").value = s.test_concurrency;
+  $("#set-max-nodes").value = s.max_engine_nodes || 0;
+  $("#set-theme").value = s.theme || "dark";
+  $("#set-auto-connect").checked = !!s.auto_connect;
+  $("#set-auto-launch").checked = !!s.auto_launch;
+  $("#set-close-tray").checked = s.close_to_tray !== false;
+  $("#set-sub-interval").value = s.subscription_interval_hours || 6;
+  $("#settings-hint").textContent = "修改后点击保存。";
+}
+
+function renderAbout() {
+  const state = app.state;
+  if (!state) return;
+  $("#app-version").textContent = `FluxTunnel v${state.version}`;
+  $("#about-version").textContent = state.version;
+  $("#about-engine").textContent = state.engine?.version
+    ? `clash-rs ${state.engine.version}`
+    : "clash-rs（未连接）";
+  $("#about-data").textContent = state.data_dir || "--";
+}
+
+function applyTheme(theme) {
+  document.body.dataset.theme = theme === "light" ? "light" : "dark";
+}
+
+/* ------------------------------------------------------------------ */
+/* navigation                                                          */
+/* ------------------------------------------------------------------ */
+
+const PAGE_META = {
+  home: ["首页", "OVERVIEW"],
+  proxies: ["代理节点", "PROXIES"],
+  subscriptions: ["订阅", "SUBSCRIPTIONS"],
+  rules: ["规则", "ROUTING"],
+  settings: ["设置", "SETTINGS"],
+  logs: ["日志", "LOGS"],
+};
+
+function goto(page) {
+  if (!PAGE_META[page]) return;
+  app.page = page;
+  $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.page === page));
+  $$(".page").forEach((section) => section.classList.toggle("active", section.id === `page-${page}`));
+  const [title, eyebrow] = PAGE_META[page];
+  $("#page-title").textContent = title;
+  $("#page-eyebrow").textContent = eyebrow;
+  if (page === "proxies" && app.nodeList) app.nodeList.ensureLoaded();
+  if (page === "logs") renderLogs();
+}
+
+function bindNavigation() {
+  $$(".nav-item").forEach((item) => item.addEventListener("click", () => goto(item.dataset.page)));
+  $("#go-proxies").addEventListener("click", () => goto("proxies"));
+  $("#empty-go-sub").addEventListener("click", () => goto("subscriptions"));
+}
+
+/* ------------------------------------------------------------------ */
+/* home actions                                                        */
+/* ------------------------------------------------------------------ */
+
+function bindHome() {
+  $("#connect-btn").addEventListener("click", toggleEngine);
+  $("#top-toggle").addEventListener("click", toggleEngine);
+  $("#quick-test").addEventListener("click", testAndSelectFastest);
+  $("#quick-update").addEventListener("click", refreshAllSubscriptions);
+  $("#quick-restart").addEventListener("click", restartEngine);
+  $("#quick-export").addEventListener("click", exportConfig);
+  $("#quick-data").addEventListener("click", openDataDir);
+  $("#open-data").addEventListener("click", openDataDir);
+  $("#quit-app").addEventListener("click", quitApp);
+
+  $$("#mode-segmented button").forEach((button) => {
+    button.addEventListener("click", async () => {
+      try {
+        await invoke("set_mode", { mode: button.dataset.mode });
+        app.state.settings.mode = button.dataset.mode;
+        renderHome();
+        renderRules();
+        toast(`已切换到${button.textContent}模式`);
+      } catch (error) {
+        toast(String(error), "error");
+      }
+    });
+  });
+
+  $("#sw-system-proxy").addEventListener("change", async (event) => {
+    const enabled = event.target.checked;
+    event.target.disabled = true;
+    try {
+      await invoke("set_system_proxy", { enabled });
+      app.state.settings.system_proxy = enabled;
+      toast(enabled ? "系统代理已开启" : "系统代理已关闭", "success");
+    } catch (error) {
+      event.target.checked = !enabled;
+      toast(String(error), "error");
+    } finally {
+      event.target.disabled = false;
+      renderHome();
+    }
+  });
+
+  $("#sw-tun").addEventListener("change", async (event) => {
+    const enabled = event.target.checked;
+    event.target.disabled = true;
+    toast(enabled ? "正在启用 TUN 并重启引擎…" : "正在关闭 TUN 并重启引擎…", "warn", 4000);
+    try {
+      await invoke("set_tun", { enabled });
+      app.state.settings.tun_enable = enabled;
+      toast(enabled ? "TUN 已启用" : "TUN 已关闭", "success");
+      await refreshState();
+    } catch (error) {
+      event.target.checked = !enabled;
+      toast(String(error), "error");
+    } finally {
+      event.target.disabled = false;
+      renderHome();
+    }
+  });
+
+  $("#sw-auto-connect").addEventListener("change", async (event) => {
+    const enabled = event.target.checked;
+    app.state.settings.auto_connect = enabled;
+    try {
+      await invoke("update_settings", { settings: app.state.settings });
+      toast(enabled ? "已开启自动连接" : "已关闭自动连接");
+    } catch (error) {
+      toast(String(error), "error");
+    }
+  });
+}
+
+async function toggleEngine() {
+  if (engineStarting()) return;
+  try {
+    if (engineRunning()) {
+      await invoke("stop_engine");
+      toast("引擎已停止");
+    } else {
+      toast("正在启动引擎…", "warn", 2500);
+      await invoke("start_engine");
+    }
+    await refreshState();
+  } catch (error) {
+    toast(String(error), "error");
+  }
+}
+
+async function testAndSelectFastest() {
+  if (!engineRunning()) {
+    toast("请先连接引擎", "warn");
+    return;
+  }
+  toast("正在测速前 200 个节点并自动选择最快…", "warn", 3000);
+  try {
+    const ids = await invoke("node_ids", { query: { limit: 200 } });
+    app.autoSelectAfterTest = true;
+    await startTests(ids);
+  } catch (error) {
+    app.autoSelectAfterTest = false;
+    toast(String(error), "error");
+  }
+}
+
+async function refreshAllSubscriptions() {
+  toast("正在更新订阅…", "warn", 3000);
+  try {
+    const reports = await invoke("refresh_all");
+    const total = reports.reduce((sum, report) => sum + report.node_count, 0);
+    toast(`订阅更新完成，共 ${fmtNum(total)} 个节点`, "success");
+    await refreshState();
+    app.nodeList?.reload();
+  } catch (error) {
+    toast(String(error), "error");
+  }
+}
+
+async function restartEngine() {
+  toast("正在重启引擎…", "warn", 3000);
+  try {
+    await invoke("restart_engine");
+    await refreshState();
+    toast("引擎已重启", "success");
+  } catch (error) {
+    toast(String(error), "error");
+  }
+}
+
+async function exportConfig() {
+  try {
+    const path = await invoke("export_config");
+    toast(`配置已导出到 ${path}`, "success", 5000);
+  } catch (error) {
+    toast(String(error), "error");
+  }
+}
+
+async function openDataDir() {
+  try {
+    await invoke("open_data_dir");
+  } catch (error) {
+    toast(String(error), "error");
+  }
+}
+
+async function quitApp() {
+  try {
+    await invoke("quit_app");
+  } catch {
+    window.close();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* proxy list                                                          */
+/* ------------------------------------------------------------------ */
+
+function currentQuery() {
+  return {
+    search: $("#node-search").value.trim(),
+    protocol: $("#filter-protocol").value,
+    subscription: "",
+    status: $("#filter-status").value,
+    sort: $("#sort-by").value,
+    favorites_only: $("#fav-filter").classList.contains("active"),
+    offset: 0,
+    limit: PAGE_SIZE,
+  };
+}
+
+class NodeList {
+  constructor() {
+    this.scroll = $("#node-scroll");
+    this.rows = $("#node-rows");
+    this.spacer = $("#node-spacer");
+    this.cache = new Map();
+    this.total = 0;
+    this.query = {};
+    this.pending = new Set();
+    this.generation = 0;
+    this.loaded = false;
+    this.frame = null;
+    this.scroll.addEventListener("scroll", () => this.onScroll(), { passive: true });
+    this.rows.addEventListener("click", (event) => this.onClick(event));
+    window.addEventListener("resize", () => this.queueRender());
+  }
+
+  ensureLoaded() {
+    if (!this.loaded) this.reload();
+  }
+
+  reload() {
+    this.loaded = true;
+    this.query = currentQuery();
+    this.cache.clear();
+    this.pending.clear();
+    this.total = 0;
+    this.generation++;
+    this.scroll.scrollTop = 0;
+    this.spacer.style.height = "0px";
+    this.rows.innerHTML = "";
+    $("#node-empty").classList.add("hidden");
+    this.fetchPage(0);
+  }
+
+  async fetchPage(pageIndex) {
+    if (pageIndex < 0 || this.pending.has(pageIndex)) return;
+    const generation = this.generation;
+    this.pending.add(pageIndex);
+    try {
+      const result = await invoke("query_nodes", {
+        query: { ...this.query, offset: pageIndex * PAGE_SIZE, limit: PAGE_SIZE },
+      });
+      if (generation !== this.generation) return;
+      this.total = result.total;
+      result.items.forEach((item, index) => this.cache.set(result.offset + index, item));
+      $("#node-empty").classList.toggle("hidden", this.total > 0);
+      if (this.total === 0) {
+        $("#node-empty").querySelector(".empty-title").textContent = "没有匹配的节点";
+        $("#node-empty").querySelector(".empty-sub").textContent = "尝试调整搜索条件或过滤器";
+      }
+      this.render();
+      this.updateSummary();
+    } catch (error) {
+      $("#node-empty").classList.remove("hidden");
+      $("#node-empty").querySelector(".empty-title").textContent = "节点加载失败";
+      $("#node-empty").querySelector(".empty-sub").textContent = String(error);
+    } finally {
+      this.pending.delete(pageIndex);
+    }
+  }
+
+  queueRender() {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = null;
+      this.render();
+    });
+  }
+
+  render() {
+    if (!this.total) {
+      this.spacer.style.height = "0px";
+      this.rows.innerHTML = "";
+      this.updateSummary();
+      return;
+    }
+    const scrollTop = this.scroll.scrollTop;
+    const viewport = this.scroll.clientHeight || 600;
+    const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - 6);
+    const last = Math.min(this.total, Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + 6);
+    this.spacer.style.height = `${this.total * ROW_HEIGHT}px`;
+    let html = "";
+    const missing = new Set();
+    for (let index = first; index < last; index++) {
+      const node = this.cache.get(index);
+      if (!node) {
+        missing.add(Math.floor(index / PAGE_SIZE));
+        const top = index * ROW_HEIGHT;
+        html += `<div class="node-row" style="top:${top}px"><div class="node-radio"></div><div class="node-main"><div class="node-skeleton" style="position:relative;top:0;left:0;width:45%"></div></div></div>`;
+        continue;
+      }
+      html += this.rowHtml(node, index);
+    }
+    this.rows.innerHTML = html;
+    missing.forEach((page) => this.fetchPage(page));
+  }
+
+  rowHtml(node, index) {
+    const selected = app.state?.selected_node === node.id;
+    const flag = nodeFlag(node);
+    const latency = latencyText(node.latency_ms);
+    const latencyClassValue = latencyClass(node.latency_ms);
+    const unsupported = !node.supported ? '<span class="node-unsupported">不支持</span>' : "";
+    return `
+      <div class="node-row ${selected ? "selected" : ""}" data-id="${node.id}" style="top:${index * ROW_HEIGHT}px">
+        <div class="node-radio"></div>
+        <div class="node-main">
+          <div class="node-name">${flag ? `<span>${flag}</span>` : ""}<span>${escapeHtml(node.name)}</span>${unsupported}</div>
+          <div class="node-sub">${escapeHtml(node.server)}:${node.port}</div>
+        </div>
+        <div><span class="proto ${node.protocol}">${protoLabel(node.protocol)}</span></div>
+        <div class="node-addr">${escapeHtml(node.server)}:${node.port}</div>
+        <div><span class="latency-pill ${latencyClassValue}">${latency}</span></div>
+        <div><button class="star ${node.favorite ? "on" : ""}" data-action="favorite" data-id="${node.id}" title="收藏">${node.favorite ? "★" : "☆"}</button></div>
+      </div>`;
+  }
+
+  updateSummary() {
+    $("#node-summary").textContent = `共 ${fmtNum(this.total)} 个节点${this.query.search ? `（搜索：${this.query.search}）` : ""}`;
+  }
+
+  async onClick(event) {
+    const star = event.target.closest('[data-action="favorite"]');
+    if (star) {
+      event.stopPropagation();
+      const id = Number(star.dataset.id);
+      const node = [...this.cache.values()].find((item) => item.id === id);
+      const next = !(node?.favorite);
+      try {
+        await invoke("set_favorite", { id, favorite: next });
+        if (node) node.favorite = next;
+        star.classList.toggle("on", next);
+        star.textContent = next ? "★" : "☆";
+      } catch (error) {
+        toast(String(error), "error");
+      }
+      return;
+    }
+    const row = event.target.closest(".node-row");
+    if (!row) return;
+    const id = Number(row.dataset.id);
+    try {
+      await invoke("select_node", { id });
+      app.state.selected_node = id;
+      await refreshSelected(true);
+      renderHome();
+      this.render();
+      toast(`已选择 ${app.selected?.name || "节点"}`, "success", 1800);
+    } catch (error) {
+      toast(String(error), "error");
+    }
+  }
+
+  onScroll() {
+    this.queueRender();
+  }
+}
+
+function bindProxyToolbar() {
+  let timer = null;
+  $("#node-search").addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => app.nodeList.reload(), 220);
+  });
+  ["#filter-protocol", "#filter-status", "#sort-by"].forEach((selector) => {
+    $(selector).addEventListener("change", () => app.nodeList.reload());
+  });
+  $("#fav-filter").addEventListener("click", () => {
+    $("#fav-filter").classList.toggle("active");
+    app.nodeList.reload();
+  });
+  $("#test-visible").addEventListener("click", () => {
+    const ids = [...app.nodeList.cache.values()].slice(0, 500).map((node) => node.id);
+    if (!ids.length) {
+      toast("当前列表没有可测速的节点", "warn");
+      return;
+    }
+    startTests(ids);
+  });
+  $("#test-fastest").addEventListener("click", testAndSelectFastest);
+}
+
+async function startTests(ids) {
+  if (app.testing) {
+    toast("正在测速中，请稍候", "warn");
+    return;
+  }
+  if (!engineRunning()) {
+    toast("请先连接引擎再测速", "warn");
+    return;
+  }
+  if (!ids.length) {
+    toast("没有可测速的节点", "warn");
+    return;
+  }
+  try {
+    const count = await invoke("test_delays", { ids });
+    app.testing = true;
+    app.testTotal = count;
+    app.testDone = 0;
+    updateTestProgress();
+  } catch (error) {
+    toast(String(error), "error");
+  }
+}
+
+function updateTestProgress() {
+  const element = $("#test-progress");
+  if (!app.testing) {
+    element.textContent = "";
+    return;
+  }
+  element.textContent = `测速中 ${app.testDone} / ${app.testTotal}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* subscriptions                                                       */
+/* ------------------------------------------------------------------ */
+
+function bindSubscriptions() {
+  $("#add-sub-btn").addEventListener("click", openAddSubscription);
+  $("#import-file-btn").addEventListener("click", () => $("#import-file").click());
+  $("#import-file").addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      toast(`正在解析 ${file.name}…`, "warn", 3000);
+      const content = await file.text();
+      const report = await invoke("import_subscription", {
+        name: file.name.replace(/\.[^.]+$/, ""),
+        content,
+      });
+      toast(`导入完成：${fmtNum(report.node_count)} 个节点`, "success");
+      await refreshState();
+      app.nodeList?.reload();
+    } catch (error) {
+      toast(String(error), "error", 6000);
+    }
+  });
+
+  $("#sub-list").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-sub-action]");
+    if (!button) return;
+    const card = button.closest("[data-sub-id]");
+    const id = card?.dataset.subId;
+    const action = button.dataset.subAction;
+    if (!id) return;
+    if (action === "update") {
+      button.disabled = true;
+      button.textContent = "更新中…";
+      try {
+        const report = await invoke("update_subscription", { id });
+        toast(`更新完成：${fmtNum(report.node_count)} 个节点`, "success");
+        await refreshState();
+        app.nodeList?.reload();
+      } catch (error) {
+        toast(String(error), "error", 6000);
+      } finally {
+        button.disabled = false;
+        button.textContent = "更新";
+      }
+    } else if (action === "copy") {
+      const sub = app.state.subscriptions.find((item) => item.id === id);
+      if (sub) {
+        await navigator.clipboard.writeText(sub.url).then(
+          () => toast("链接已复制", "success"),
+          () => toast("复制失败", "error")
+        );
+      }
+    } else if (action === "delete") {
+      const sub = app.state.subscriptions.find((item) => item.id === id);
+      const confirmed = await confirmDialog("删除订阅", `确定删除「${sub?.name || id}」及其节点吗？`);
+      if (!confirmed) return;
+      try {
+        await invoke("delete_subscription", { id });
+        toast("订阅已删除", "success");
+        await refreshState();
+        app.nodeList?.reload();
+      } catch (error) {
+        toast(String(error), "error");
+      }
+    }
+  });
+}
+
+function openAddSubscription() {
+  const body = `
+    <div class="field">
+      <label>订阅名称</label>
+      <input class="input" id="modal-sub-name" placeholder="例如：免费节点聚合" />
+    </div>
+    <div class="field">
+      <label>订阅链接</label>
+      <input class="input" id="modal-sub-url" placeholder="https://…/sub.txt" />
+      <div class="field-note">支持 Base64 / 明文 / Clash YAML 节点列表。推荐链接：
+        <a href="#" id="use-default-sub" style="color:var(--accent)">使用 free-node-aggregator</a>
+      </div>
+    </div>
+    <div class="field">
+      <label>自动更新间隔（小时，0 表示关闭）</label>
+      <input class="input" id="modal-sub-interval" type="number" min="0" max="168" value="6" />
+    </div>`;
+  openModal({
+    title: "添加订阅",
+    body,
+    footer: `<button class="btn ghost" data-close>取消</button><button class="btn primary" id="modal-add-confirm">添加并更新</button>`,
+    onMount: (root) => {
+      $("#use-default-sub", root).addEventListener("click", (event) => {
+        event.preventDefault();
+        $("#modal-sub-url", root).value =
+          "https://raw.githubusercontent.com/mcajun87/free-node-aggregator/main/sub/sub.txt";
+        $("#modal-sub-name", root).value = "免费节点聚合";
+      });
+      $("#modal-add-confirm", root).addEventListener("click", async () => {
+        const name = $("#modal-sub-name", root).value.trim() || "新订阅";
+        const url = $("#modal-sub-url", root).value.trim();
+        const interval = Number($("#modal-sub-interval", root).value) || 6;
+        if (!/^https?:\/\//.test(url)) {
+          toast("请输入有效的 http(s) 订阅链接", "warn");
+          return;
+        }
+        const button = $("#modal-add-confirm", root);
+        button.disabled = true;
+        button.textContent = "添加中…";
+        try {
+          await invoke("add_subscription", { name, url, autoUpdateHours: interval });
+          closeModal();
+          toast("订阅已添加，正在后台拉取…", "success");
+          await refreshState();
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = "添加并更新";
+          toast(String(error), "error");
+        }
+      });
+    },
+  });
+}
+
+/* ------------------------------------------------------------------ */
+/* rules / settings                                                    */
+/* ------------------------------------------------------------------ */
+
+function bindRules() {
+  $$("#rule-mode-grid .mode-card").forEach((card) => {
+    card.addEventListener("click", async () => {
+      try {
+        await invoke("set_mode", { mode: card.dataset.mode });
+        app.state.settings.mode = card.dataset.mode;
+        renderRules();
+        renderHome();
+        toast("模式已切换");
+      } catch (error) {
+        toast(String(error), "error");
+      }
+    });
+  });
+  $("#save-rules").addEventListener("click", async () => {
+    if (!app.state) return;
+    const rules = $("#custom-rules")
+      .value.split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    try {
+      const result = await invoke("update_settings", {
+        settings: { ...app.state.settings, custom_rules: rules },
+      });
+      app.state.settings.custom_rules = rules;
+      toast("规则已保存", "success");
+      if (result.restart_required) $("#restart-banner").classList.remove("hidden");
+    } catch (error) {
+      toast(String(error), "error");
+    }
+  });
+}
+
+function markSettingsDirty() {
+  app.settingsDirty = true;
+  $("#settings-hint").textContent = "有未保存的修改。";
+}
+
+function bindSettings() {
+  $$(
+    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-dns,#set-engine-path,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-close-tray,#set-sub-interval"
+  ).forEach((element) => {
+    element.addEventListener("input", markSettingsDirty);
+    element.addEventListener("change", markSettingsDirty);
+  });
+  $("#set-theme").addEventListener("change", (event) => applyTheme(event.target.value));
+
+  $("#save-settings").addEventListener("click", async () => {
+    if (!app.state) return;
+    const settings = {
+      ...app.state.settings,
+      mixed_port: Number($("#set-mixed-port").value) || 7890,
+      controller_port: Number($("#set-controller-port").value) || 9090,
+      log_level: $("#set-log-level").value,
+      allow_lan: $("#set-allow-lan").checked,
+      ipv6: $("#set-ipv6").checked,
+      dns_servers: $("#set-dns")
+        .value.split(",")
+        .map((item) => item.trim())
+        .filter(Boolean),
+      engine_path: $("#set-engine-path").value.trim(),
+      test_url: $("#set-test-url").value.trim(),
+      test_timeout_ms: Number($("#set-test-timeout").value) || 5000,
+      test_concurrency: Number($("#set-test-concurrency").value) || 16,
+      max_engine_nodes: Math.max(0, Number($("#set-max-nodes").value) || 0),
+      theme: $("#set-theme").value,
+      auto_connect: $("#set-auto-connect").checked,
+      auto_launch: $("#set-auto-launch").checked,
+      close_to_tray: $("#set-close-tray").checked,
+      subscription_interval_hours: Number($("#set-sub-interval").value) || 6,
+    };
+    try {
+      const result = await invoke("update_settings", { settings });
+      app.state.settings = settings;
+      app.settingsDirty = false;
+      renderSettings();
+      toast("设置已保存", "success");
+      if (result.restart_required) {
+        $("#restart-banner").classList.remove("hidden");
+      } else {
+        $("#restart-banner").classList.add("hidden");
+      }
+      applyTheme(settings.theme);
+    } catch (error) {
+      toast(String(error), "error");
+    }
+  });
+
+  $("#reload-settings").addEventListener("click", async () => {
+    app.settingsDirty = false;
+    await refreshState();
+    $("#restart-banner").classList.add("hidden");
+    toast("已恢复为已保存的设置");
+  });
+
+  $("#banner-restart").addEventListener("click", async () => {
+    $("#restart-banner").classList.add("hidden");
+    await restartEngine();
+  });
+
+  $("#about-data-btn").addEventListener("click", openDataDir);
+  $("#about-export").addEventListener("click", exportConfig);
+}
+
+/* ------------------------------------------------------------------ */
+/* logs & traffic                                                      */
+/* ------------------------------------------------------------------ */
+
+function bindLogs() {
+  $("#clear-logs").addEventListener("click", async () => {
+    app.logs = [];
+    try {
+      await invoke("clear_logs");
+    } catch {}
+    renderLogs();
+  });
+  $("#log-search").addEventListener("input", renderLogs);
+  $("#log-autoscroll").addEventListener("change", renderLogs);
+}
+
+function addLog(line) {
+  app.logs.push(line);
+  if (app.logs.length > 900) app.logs.splice(0, app.logs.length - 900);
+  if (app.page === "logs") renderLogs();
+  if (app.page === "home") renderHome();
+}
+
+function renderLogs() {
+  const search = ($("#log-search")?.value || "").toLowerCase();
+  const list = $("#log-list");
+  if (!list) return;
+  const lines = app.logs.filter((line) => !search || line.message.toLowerCase().includes(search)).slice(-600);
+  list.innerHTML = lines
+    .map(
+      (line) => `
+      <div class="log-line">
+        <span class="log-time">${clock(line.ts)}</span>
+        <span class="log-level ${line.level}">${line.level.toUpperCase()}</span>
+        <span class="log-msg">${escapeHtml(line.message)}</span>
+      </div>`
+    )
+    .join("");
+  if ($("#log-autoscroll")?.checked) list.scrollTop = list.scrollHeight;
+}
+
+function onTraffic(payload) {
+  app.lastTraffic = payload;
+  app.traffic.push({ down: payload.downloadSpeed || 0, up: payload.uploadSpeed || 0 });
+  if (app.traffic.length > 90) app.traffic.shift();
+  $("#traffic-down").textContent = fmtSpeed(payload.downloadSpeed || 0);
+  $("#traffic-up").textContent = fmtSpeed(payload.uploadSpeed || 0);
+  $("#traffic-down-total").textContent = fmtBytes(payload.downloadTotal || 0);
+  $("#traffic-up-total").textContent = fmtBytes(payload.uploadTotal || 0);
+  drawTrafficChart();
+}
+
+function drawTrafficChart() {
+  const canvas = $("#traffic-chart");
+  if (!canvas || !canvas.offsetWidth) return;
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = 86;
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const samples = app.traffic;
+  if (!samples.length) return;
+
+  const max = Math.max(...samples.map((item) => item.down), 1024);
+  ctx.strokeStyle = "rgba(118,144,163,0.14)";
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 3; i++) {
+    const y = (height / 4) * i;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+
+  const gradient = ctx.createLinearGradient(0, 0, 0, height);
+  gradient.addColorStop(0, "rgba(45,212,191,0.28)");
+  gradient.addColorStop(1, "rgba(45,212,191,0)");
+  const step = width / Math.max(samples.length - 1, 1);
+  ctx.beginPath();
+  samples.forEach((sample, index) => {
+    const x = index * step;
+    const y = height - (sample.down / max) * (height - 8) - 2;
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.lineTo(width, height);
+  ctx.lineTo(0, height);
+  ctx.closePath();
+  ctx.fillStyle = gradient;
+  ctx.fill();
+
+  ctx.beginPath();
+  samples.forEach((sample, index) => {
+    const x = index * step;
+    const y = height - (sample.down / max) * (height - 8) - 2;
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = "#2dd4bf";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+}
+
+/* ------------------------------------------------------------------ */
+/* events & modal                                                      */
+/* ------------------------------------------------------------------ */
+
+async function setupEvents() {
+  await listen("engine", async (event) => {
+    if (!app.state) return;
+    app.state.engine = event.payload;
+    renderEngine();
+    renderHome();
+    if (event.payload.status === "running") {
+      await refreshState();
+      app.nodeList?.reload();
+    }
+  });
+
+  await listen("traffic", (event) => onTraffic(event.payload));
+
+  await listen("delay", (event) => {
+    const payload = event.payload;
+    app.testDone++;
+    updateTestProgress();
+    for (const node of app.nodeList.cache.values()) {
+      if (node.id === payload.id) {
+        node.latency_ms = payload.ok ? payload.latency : 0;
+      }
+    }
+    if (app.selected?.id === payload.id) {
+      app.selected.latency_ms = payload.ok ? payload.latency : 0;
+      renderHome();
+    }
+    if (app.page === "proxies") app.nodeList.queueRender();
+  });
+
+  await listen("test-done", async () => {
+    app.testing = false;
+    updateTestProgress();
+    if (app.autoSelectAfterTest) {
+      app.autoSelectAfterTest = false;
+      try {
+        const id = await invoke("auto_select_fastest");
+        if (id) {
+          app.state.selected_node = id;
+          await refreshSelected(true);
+          renderHome();
+          toast("已自动选择最快的节点", "success");
+        }
+      } catch (error) {
+        toast(String(error), "warn");
+      }
+    } else {
+      toast("测速完成", "success");
+    }
+    await refreshState();
+    if (app.page === "proxies") app.nodeList.render();
+  });
+
+  await listen("log", (event) => addLog(event.payload));
+
+  await listen("subscriptions", async () => {
+    await refreshState();
+  });
+
+  await listen("sub-progress", (event) => {
+    const payload = event.payload;
+    if (payload?.message) toast(payload.message, "warn", 2500);
+  });
+
+  await listen("selected", async (event) => {
+    if (!app.state) return;
+    app.state.selected_node = event.payload.id;
+    await refreshSelected(true);
+    renderHome();
+    app.nodeList?.render();
+  });
+
+  await listen("settings", (event) => {
+    if (!app.state) return;
+    if (event.payload && typeof event.payload === "object" && event.payload.mixed_port) {
+      app.state.settings = event.payload;
+    }
+    renderHome();
+  });
+
+  await listen("system-proxy", (event) => {
+    if (!app.state) return;
+    app.state.settings.system_proxy = !!event.payload.enabled;
+    renderHome();
+  });
+
+  await listen("favorite", (event) => {
+    if (!app.state) return;
+    for (const node of app.nodeList.cache.values()) {
+      if (node.id === event.payload.id) node.favorite = event.payload.favorite;
+    }
+  });
+
+  await listen("ready", () => {});
+}
+
+let modalCloseHandler = null;
+
+function bindModal() {
+  $("#modal-close").addEventListener("click", closeModal);
+  $("#modal-backdrop").addEventListener("click", (event) => {
+    if (event.target === $("#modal-backdrop")) closeModal();
+  });
+}
+
+function openModal({ title, body, footer, onMount }) {
+  $("#modal-title").textContent = title;
+  $("#modal-body").innerHTML = body;
+  $("#modal-foot").innerHTML = footer || "";
+  $("#modal-backdrop").classList.remove("hidden");
+  $$("#modal-foot [data-close]").forEach((button) => button.addEventListener("click", closeModal));
+  if (onMount) onMount($("#modal"));
+}
+
+function closeModal() {
+  $("#modal-backdrop").classList.add("hidden");
+  if (modalCloseHandler) {
+    modalCloseHandler(false);
+    modalCloseHandler = null;
+  }
+}
+
+function confirmDialog(title, message) {
+  return new Promise((resolve) => {
+    modalCloseHandler = resolve;
+    openModal({
+      title,
+      body: `<p style="font-size:12px;color:var(--muted);line-height:1.7">${escapeHtml(message)}</p>`,
+      footer: `<button class="btn ghost" data-close>取消</button><button class="btn primary" id="confirm-ok">确定</button>`,
+      onMount: () => {
+        $("#confirm-ok").addEventListener("click", () => {
+          modalCloseHandler = null;
+          $("#modal-backdrop").classList.add("hidden");
+          resolve(true);
+        });
+      },
+    });
+  });
+}
+
+function toast(message, type = "info", duration = 3200) {
+  const container = $("#toasts");
+  const element = document.createElement("div");
+  element.className = `toast ${type}`;
+  element.textContent = message;
+  container.appendChild(element);
+  setTimeout(() => {
+    element.style.opacity = "0";
+    element.style.transform = "translateX(10px)";
+    element.style.transition = "0.2s";
+    setTimeout(() => element.remove(), 220);
+  }, duration);
+}
+
+function bindKeyboard() {
+  document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      goto("proxies");
+      $("#node-search").focus();
+      $("#node-search").select();
+    }
+    if (event.key === "Escape") closeModal();
+  });
+}

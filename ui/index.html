@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FluxTunnel</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body data-theme="dark">
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-logo">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <rect x="2" y="2" width="44" height="44" rx="12" fill="url(#brandGrad)" />
+              <path d="M15 13h18v5H21v5h9v5h-9v8h-6V13z" fill="#f2fffd" />
+              <circle cx="34" cy="31" r="2.6" fill="#c8fff4" />
+              <defs>
+                <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#0f766e" />
+                  <stop offset="1" stop-color="#0284c7" />
+                </linearGradient>
+              </defs>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <div class="brand-name">FluxTunnel</div>
+            <div class="brand-sub">Rust Proxy Desktop</div>
+          </div>
+        </div>
+
+        <nav class="nav">
+          <button class="nav-item active" data-page="home">
+            <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V10.5z"/></svg>
+            <span>首页</span>
+          </button>
+          <button class="nav-item" data-page="proxies">
+            <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="2.4"/></svg>
+            <span>代理节点</span>
+            <span class="nav-badge" id="nav-node-count">0</span>
+          </button>
+          <button class="nav-item" data-page="subscriptions">
+            <svg viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H20v16H6.5A2.5 2.5 0 0 1 4 17.5v-11z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+            <span>订阅</span>
+          </button>
+          <button class="nav-item" data-page="rules">
+            <svg viewBox="0 0 24 24"><path d="M4 5h16M6 10h12M8 15h8M10 20h4"/><path d="m17 15 3 3-3 3" opacity=".6"/></svg>
+            <span>规则</span>
+          </button>
+          <button class="nav-item" data-page="settings">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7h.03A1.7 1.7 0 0 0 10.06 3.1V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9v.03a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
+            <span>设置</span>
+          </button>
+          <button class="nav-item" data-page="logs">
+            <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+            <span>日志</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="engine-pill" id="engine-pill">
+            <span class="dot" id="engine-dot"></span>
+            <div>
+              <div class="engine-pill-title" id="engine-pill-title">已停止</div>
+              <div class="engine-pill-sub" id="engine-pill-sub">引擎未运行</div>
+            </div>
+          </div>
+          <div class="footer-actions">
+            <button class="icon-btn" id="open-data" title="打开数据目录">
+              <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+            </button>
+            <button class="icon-btn" id="quit-app" title="退出">
+              <svg viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
+            </button>
+          </div>
+          <div class="version" id="app-version">FluxTunnel v0.1.0</div>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div>
+            <div class="page-eyebrow" id="page-eyebrow">OVERVIEW</div>
+            <h2 class="page-title" id="page-title">首页</h2>
+          </div>
+          <div class="top-actions">
+            <div class="status-chip" id="top-status">
+              <span class="dot" id="top-dot"></span>
+              <span id="top-status-text">未连接</span>
+            </div>
+            <button class="btn ghost small" id="top-toggle">启动</button>
+          </div>
+        </header>
+
+        <div class="content">
+          <section class="page active" id="page-home">
+            <div class="hero card">
+              <div class="hero-glow"></div>
+              <div class="hero-main">
+                <div class="eyebrow"><span class="pulse-dot"></span> 当前出口</div>
+                <div class="hero-node" id="home-node-name">未选择节点</div>
+                <div class="hero-meta">
+                  <span id="home-node-addr">--</span>
+                  <span class="badge ghost" id="home-node-proto">—</span>
+                  <span class="latency-pill" id="home-node-latency">未测速</span>
+                </div>
+                <div class="hero-actions">
+                  <button class="btn primary" id="connect-btn">
+                    <svg viewBox="0 0 24 24"><path d="M12 2v6M12 16v6M4.9 4.9l4.2 4.2M14.9 14.9l4.2 4.2M2 12h6M16 12h6M4.9 19.1l4.2-4.2M14.9 9.1l4.2-4.2"/></svg>
+                    <span id="connect-label">连接</span>
+                  </button>
+                  <button class="btn ghost" id="quick-test">
+                    <svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>
+                    测速并选最快
+                  </button>
+                </div>
+              </div>
+              <div class="hero-visual">
+                <div class="traffic-numbers">
+                  <div><span class="traffic-label">下载</span><span class="traffic-value down" id="traffic-down">0 B/s</span></div>
+                  <div><span class="traffic-label">上传</span><span class="traffic-value up" id="traffic-up">0 B/s</span></div>
+                </div>
+                <canvas id="traffic-chart" height="120"></canvas>
+                <div class="traffic-total">
+                  <span>本次下载 <b id="traffic-down-total">0 B</b></span>
+                  <span>上传 <b id="traffic-up-total">0 B</b></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="stat-grid">
+              <div class="card stat">
+                <div class="stat-label">节点总数</div>
+                <div class="stat-value" id="stat-total">0</div>
+                <div class="stat-sub"><span id="stat-supported">0</span> 个可代理</div>
+              </div>
+              <div class="card stat">
+                <div class="stat-label">可用节点</div>
+                <div class="stat-value accent" id="stat-alive">0</div>
+                <div class="stat-sub">已测 <span id="stat-tested">0</span> 个</div>
+              </div>
+              <div class="card stat">
+                <div class="stat-label">订阅</div>
+                <div class="stat-value" id="stat-subs">0</div>
+                <div class="stat-sub"><span id="stat-countries">0</span> 个国家 / 地区</div>
+              </div>
+              <div class="card stat">
+                <div class="stat-label">收藏</div>
+                <div class="stat-value" id="stat-favorites">0</div>
+                <div class="stat-sub">点击节点星标收藏</div>
+              </div>
+            </div>
+
+            <div class="dashboard-grid">
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <div class="card-title">代理模式</div>
+                    <div class="card-sub">规则模式按分流规则匹配，全局模式代理全部流量</div>
+                  </div>
+                </div>
+                <div class="segmented" id="mode-segmented">
+                  <button data-mode="rule">规则</button>
+                  <button data-mode="global">全局</button>
+                  <button data-mode="direct">直连</button>
+                </div>
+                <div class="switch-list">
+                  <label class="switch-row">
+                    <div><div class="switch-title">系统代理</div><div class="switch-sub">把 Windows 系统流量指向本地混合端口</div></div>
+                    <input type="checkbox" id="sw-system-proxy" /><span class="switch"></span>
+                  </label>
+                  <label class="switch-row">
+                    <div><div class="switch-title">TUN 模式</div><div class="switch-sub">接管全部流量，需要管理员权限，切换会重启引擎</div></div>
+                    <input type="checkbox" id="sw-tun" /><span class="switch"></span>
+                  </label>
+                  <label class="switch-row">
+                    <div><div class="switch-title">自动连接</div><div class="switch-sub">启动 FluxTunnel 时自动启动引擎</div></div>
+                    <input type="checkbox" id="sw-auto-connect" /><span class="switch"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">快捷操作</div>
+                  <button class="text-btn" id="go-proxies">打开节点列表 →</button>
+                </div>
+                <div class="quick-grid">
+                  <button class="quick-action" id="quick-update"><span class="quick-icon">↻</span><span>更新订阅</span><small>重新拉取全部订阅</small></button>
+                  <button class="quick-action" id="quick-restart"><span class="quick-icon">⏻</span><span>重启引擎</span><small>应用最新配置</small></button>
+                  <button class="quick-action" id="quick-export"><span class="quick-icon">⇩</span><span>导出配置</span><small>生成 Clash YAML</small></button>
+                  <button class="quick-action" id="quick-data"><span class="quick-icon">▤</span><span>数据目录</span><small>查看缓存与日志</small></button>
+                </div>
+                <div class="mini-log" id="home-logs"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" id="page-proxies">
+            <div class="card table-card">
+              <div class="toolbar">
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+                  <input id="node-search" placeholder="搜索节点、地址、国家… (Ctrl+K)" />
+                </div>
+                <select id="filter-protocol" class="select">
+                  <option value="">全部协议</option>
+                  <option value="vless">VLESS</option>
+                  <option value="vmess">VMess</option>
+                  <option value="trojan">Trojan</option>
+                  <option value="ss">Shadowsocks</option>
+                  <option value="hysteria2">Hysteria2</option>
+                  <option value="tuic">TUIC</option>
+                  <option value="wireguard">WireGuard</option>
+                  <option value="ssr">SSR</option>
+                </select>
+                <select id="filter-status" class="select">
+                  <option value="">全部状态</option>
+                  <option value="alive">可用</option>
+                  <option value="dead">不可用</option>
+                  <option value="untested">未测速</option>
+                  <option value="supported">仅引擎支持</option>
+                </select>
+                <select id="sort-by" class="select">
+                  <option value="">默认顺序</option>
+                  <option value="latency">延迟从低到高</option>
+                  <option value="name">名称</option>
+                  <option value="country">国家</option>
+                </select>
+                <button class="chip" id="fav-filter">★ 收藏</button>
+                <div class="flex-spacer"></div>
+                <button class="btn ghost small" id="test-visible">测速当前列表</button>
+                <button class="btn primary small" id="test-fastest">自动选最快</button>
+              </div>
+              <div class="list-head">
+                <span></span><span>节点</span><span>协议</span><span>地址</span><span>延迟</span><span></span>
+              </div>
+              <div class="node-scroll" id="node-scroll">
+                <div class="node-spacer" id="node-spacer"></div>
+                <div class="node-rows" id="node-rows"></div>
+                <div class="empty" id="node-empty">
+                  <div class="empty-icon">◎</div>
+                  <div class="empty-title">还没有节点</div>
+                  <div class="empty-sub">前往「订阅」添加节点链接，或导入本地订阅文件</div>
+                  <button class="btn primary" id="empty-go-sub">添加订阅</button>
+                </div>
+              </div>
+              <div class="table-footer">
+                <span id="node-summary">0 个节点</span>
+                <span id="test-progress"></span>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" id="page-subscriptions">
+            <div class="section-head">
+              <div>
+                <h3>订阅管理</h3>
+                <p>支持 Base64 / 明文节点列表，自动尝试镜像与 GitHub API，内置 v2rayN 风格多订阅管理。</p>
+              </div>
+              <div class="section-actions">
+                <button class="btn ghost" id="import-file-btn">导入本地文件</button>
+                <button class="btn primary" id="add-sub-btn">添加订阅</button>
+                <input type="file" id="import-file" accept=".txt,.yaml,.yml,.conf,text/plain" hidden />
+              </div>
+            </div>
+            <div id="sub-list" class="sub-grid"></div>
+            <div class="hint-card">
+              <b>关于默认订阅</b>
+              <p>首次启动会自动添加并拉取 <code>free-node-aggregator</code>。若 raw.githubusercontent.com 被阻断，FluxTunnel 会依次尝试 ghproxy、ghfast、jsDelivr 等镜像，最后回退到 GitHub API。</p>
+            </div>
+          </section>
+
+          <section class="page" id="page-rules">
+            <div class="section-head">
+              <div>
+                <h3>分流规则</h3>
+                <p>规则自上而下匹配，命中后使用对应出口；未命中时走 PROXY 组（全局模式下全部走 PROXY）。</p>
+              </div>
+            </div>
+            <div class="mode-grid" id="rule-mode-grid">
+              <button class="mode-card" data-mode="rule">
+                <div class="mode-icon">⌁</div>
+                <div class="mode-title">规则模式</div>
+                <div class="mode-desc">国内直连、私有地址直连，其余走代理</div>
+              </button>
+              <button class="mode-card" data-mode="global">
+                <div class="mode-icon">◎</div>
+                <div class="mode-title">全局模式</div>
+                <div class="mode-desc">所有流量都经过当前节点</div>
+              </button>
+              <button class="mode-card" data-mode="direct">
+                <div class="mode-icon">→</div>
+                <div class="mode-title">直连模式</div>
+                <div class="mode-desc">不经过代理，仅保留本地监听</div>
+              </button>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <div class="card-title">自定义规则</div>
+                  <div class="card-sub">每行一条 Clash 规则，例如 <code>DOMAIN-SUFFIX,openai.com,PROXY</code></div>
+                </div>
+                <button class="btn primary small" id="save-rules">保存规则</button>
+              </div>
+              <textarea id="custom-rules" class="textarea" spellcheck="false" placeholder="DOMAIN-SUFFIX,example.com,PROXY&#10;IP-CIDR,1.2.3.0/24,DIRECT,no-resolve"></textarea>
+              <div class="rule-note">保存后需要重启引擎才会生效。内置规则包含局域网直连、GEOIP CN 直连与 MATCH 兜底。</div>
+            </div>
+          </section>
+
+          <section class="page" id="page-settings">
+            <div class="settings-grid">
+              <div class="card">
+                <div class="card-title">内核与端口</div>
+                <div class="form-row"><label>混合代理端口</label><input class="input" id="set-mixed-port" type="number" min="1" max="65535" /></div>
+                <div class="form-row"><label>控制端口</label><input class="input" id="set-controller-port" type="number" min="1" max="65535" /></div>
+                <div class="form-row"><label>日志等级</label>
+                  <select class="select" id="set-log-level">
+                    <option value="trace">trace</option><option value="debug">debug</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option>
+                  </select>
+                </div>
+                <div class="form-row"><label>允许局域网连接</label><input type="checkbox" id="set-allow-lan" class="checkbox" /></div>
+                <div class="form-row"><label>启用 IPv6</label><input type="checkbox" id="set-ipv6" class="checkbox" /></div>
+                <div class="form-row"><label>DNS 服务器</label><input class="input" id="set-dns" placeholder="223.5.5.5, 119.29.29.29" /></div>
+                <div class="form-row"><label>引擎路径</label><input class="input" id="set-engine-path" placeholder="留空自动查找 resources/engine/clash-rs.exe" /></div>
+                <div class="form-hint">端口、TUN、DNS、规则或引擎路径变更后需要重启引擎。</div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">测速与加载</div>
+                <div class="form-row"><label>测速地址</label><input class="input" id="set-test-url" /></div>
+                <div class="form-row"><label>测速超时 (ms)</label><input class="input" id="set-test-timeout" type="number" min="1000" max="20000" /></div>
+                <div class="form-row"><label>并发数</label><input class="input" id="set-test-concurrency" type="number" min="1" max="64" /></div>
+                <div class="form-row"><label>引擎加载上限</label><input class="input" id="set-max-nodes" type="number" min="0" placeholder="0 表示全部加载" /></div>
+                <div class="form-hint">加载 2 万+ 节点时首次启动约需 30–60 秒；设置上限可加快启动。</div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">外观与启动</div>
+                <div class="form-row"><label>主题</label>
+                  <select class="select" id="set-theme"><option value="dark">深色</option><option value="light">浅色</option></select>
+                </div>
+                <div class="form-row"><label>启动时自动连接</label><input type="checkbox" id="set-auto-connect" class="checkbox" /></div>
+                <div class="form-row"><label>开机自启</label><input type="checkbox" id="set-auto-launch" class="checkbox" /></div>
+                <div class="form-row"><label>关闭窗口时最小化到托盘</label><input type="checkbox" id="set-close-tray" class="checkbox" checked /></div>
+                <div class="form-row"><label>订阅自动更新间隔 (小时)</label><input class="input" id="set-sub-interval" type="number" min="1" max="168" /></div>
+                <div class="form-hint">开机自启会写入当前用户的启动项注册表。</div>
+              </div>
+
+              <div class="card about-card">
+                <div class="card-title">关于</div>
+                <div class="about-logo">FluxTunnel</div>
+                <p>基于 Rust + Tauri 的桌面代理客户端，界面参考 Clash Verge Rev，工作流参考 v2rayN。</p>
+                <dl>
+                  <div><dt>应用版本</dt><dd id="about-version">0.1.0</dd></div>
+                  <div><dt>引擎</dt><dd id="about-engine">clash-rs</dd></div>
+                  <div><dt>数据目录</dt><dd id="about-data" class="mono">--</dd></div>
+                </dl>
+                <div class="about-actions">
+                  <button class="btn ghost small" id="about-data-btn">打开数据目录</button>
+                  <button class="btn ghost small" id="about-export">导出配置</button>
+                </div>
+              </div>
+            </div>
+            <div class="save-bar">
+              <div id="settings-hint">修改后点击保存。</div>
+              <div class="save-actions">
+                <button class="btn ghost" id="reload-settings">重置</button>
+                <button class="btn primary" id="save-settings">保存设置</button>
+              </div>
+            </div>
+            <div class="banner hidden" id="restart-banner">
+              <span>部分设置需要重启引擎才能生效。</span>
+              <button class="btn primary small" id="banner-restart">立即重启</button>
+            </div>
+          </section>
+
+          <section class="page" id="page-logs">
+            <div class="card log-card">
+              <div class="toolbar">
+                <div class="search-box">
+                  <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+                  <input id="log-search" placeholder="过滤日志…" />
+                </div>
+                <div class="flex-spacer"></div>
+                <label class="mini-check"><input type="checkbox" id="log-autoscroll" checked /> 自动滚动</label>
+                <button class="btn ghost small" id="clear-logs">清空</button>
+              </div>
+              <div class="log-list" id="log-list"></div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast-container" id="toasts"></div>
+
+    <div class="modal-backdrop hidden" id="modal-backdrop">
+      <div class="modal" id="modal">
+        <div class="modal-head">
+          <h3 id="modal-title">添加订阅</h3>
+          <button class="icon-btn" id="modal-close">✕</button>
+        </div>
+        <div class="modal-body" id="modal-body"></div>
+        <div class="modal-foot" id="modal-foot"></div>
+      </div>
+    </div>
+
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
