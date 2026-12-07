@@ -222,10 +222,12 @@ pub struct AppState {
     pub boot_ts: i64,
     pub testing: std::sync::atomic::AtomicBool,
     pub cancel_tests: std::sync::atomic::AtomicBool,
+    pub close_to_tray: std::sync::atomic::AtomicBool,
 }
 
 impl AppState {
     pub fn new(paths: Paths, store: Store, http: reqwest::Client) -> Self {
+        let close_to_tray = store.settings.close_to_tray;
         Self {
             paths,
             store: tokio::sync::RwLock::new(store),
@@ -236,6 +238,7 @@ impl AppState {
             boot_ts: now_ts(),
             testing: std::sync::atomic::AtomicBool::new(false),
             cancel_tests: std::sync::atomic::AtomicBool::new(false),
+            close_to_tray: std::sync::atomic::AtomicBool::new(close_to_tray),
         }
     }
 

@@ -31,6 +31,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path "crates/flux-app/resources/engine" | Out-Null
           Invoke-WebRequest -Uri "https://github.com/Watfaq/clash-rs/releases/download/v0.11.0/clash-rs-x86_64-pc-windows-msvc.exe" `
             -OutFile "crates/flux-app/resources/engine/clash-rs.exe"
+          Invoke-WebRequest -Uri "https://github.com/Loyalsoldier/geoip/releases/latest/download/Country.mmdb" `
+            -OutFile "crates/flux-app/resources/engine/Country.mmdb"
 
       - name: Core tests
         run: cargo test -p flux-core

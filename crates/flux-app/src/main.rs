@@ -83,6 +83,12 @@ fn main() {
             app.manage(state::AppState::new(paths, store, http));
             tray::setup(app)?;
 
+            if let Some(window) = app.get_webview_window("main") {
+                if std::env::args().any(|arg| arg == "--silent") {
+                    let _ = window.hide();
+                }
+            }
+
             // The window is declared as 1180x740 logical pixels. Some Windows
             // builds create it using physical pixels when the process becomes
             // DPI-aware, which shrinks the WebView viewport and clips the UI.
@@ -108,8 +114,18 @@ fn main() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                let app = window.app_handle();
+                let state = app.state::<state::AppState>();
+                if state
+                    .close_to_tray
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                {
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else {
+                    let _ = sysproxy::set_system_proxy(false, 0);
+                    app.exit(0);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![

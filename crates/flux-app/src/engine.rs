@@ -112,6 +112,7 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
             "未找到 clash-rs 引擎。请把 clash-rs 放到 resources/engine/，或在设置中指定引擎路径。"
                 .to_string()
         })?;
+    ensure_geoip(&engine_path, &state.paths.runtime_dir, &app);
 
     let mut ordered = nodes;
     if settings.max_engine_nodes > 0 {
@@ -213,8 +214,33 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn spawn_log_reader<R>(app: AppHandle, reader: R)
-where
+fn ensure_geoip(engine_path: &std::path::Path, runtime: &std::path::Path, app: &AppHandle) {
+    let target = runtime.join("Country.mmdb");
+    if target.is_file() {
+        return;
+    }
+    let mut candidates = Vec::new();
+    if let Some(parent) = engine_path.parent() {
+        candidates.push(parent.join("Country.mmdb"));
+    }
+    candidates.push(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("engine")
+            .join("Country.mmdb"),
+    );
+    for candidate in candidates {
+        if candidate.is_file() {
+            if std::fs::copy(&candidate, &target).is_ok() {
+                let state = app.state::<AppState>();
+                state.push_log(app, "info", "已内置 Country.mmdb，跳过在线下载");
+            }
+            return;
+        }
+    }
+}
+
+fn spawn_log_reader<R>(app: AppHandle, reader: R)where
     R: AsyncRead + Unpin + Send + 'static,
 {
     tauri::async_runtime::spawn(async move {

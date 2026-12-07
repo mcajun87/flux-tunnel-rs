@@ -1,7 +1,7 @@
 use crate::engine::{self, EngineInfo};
 use crate::state::{AppState, LogLine, StoreStats};
 use crate::subscription::{self, RefreshReport};
-use flux_core::{Node, Settings, Subscription};
+use flux_core::{build_engine_config, EngineOptions, Node, Settings, Subscription};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cmp::Ordering;
@@ -574,6 +574,9 @@ pub async fn update_settings(
         let mut store = state.store.write().await;
         store.settings = next.clone();
     }
+    state
+        .close_to_tray
+        .store(next.close_to_tray, AtomicOrdering::Relaxed);
     state.persist_store().await.map_err(|error| error.to_string())?;
     let _ = engine::set_mode(&app, &next.mode).await;
     let _ = app.emit("settings", json!(next));
@@ -669,12 +672,29 @@ pub async fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn export_config(state: State<'_, AppState>) -> Result<String, String> {
-    let source = state.paths.config_file.clone();
-    if !source.exists() {
-        return Err("尚未生成配置文件，请先启动一次引擎".to_string());
-    }
     let target = state.paths.data_dir.join("config-export.yaml");
-    tokio::fs::copy(&source, &target)
+    let (settings, nodes) = {
+        let store = state.store.read().await;
+        (store.settings.clone(), store.nodes.clone())
+    };
+    let options = EngineOptions {
+        mixed_port: settings.mixed_port,
+        controller_port: settings.controller_port,
+        secret: settings.secret.clone(),
+        mode: settings.mode.clone(),
+        log_level: settings.log_level.clone(),
+        allow_lan: settings.allow_lan,
+        tun_enable: settings.tun_enable,
+        ipv6: settings.ipv6,
+        dns_servers: settings.dns_servers.clone(),
+        custom_rules: settings.custom_rules.clone(),
+        max_nodes: settings.max_engine_nodes,
+    };
+    let (config, _) = tokio::task::spawn_blocking(move || build_engine_config(&nodes, &options))
+        .await
+        .map_err(|error| format!("生成配置失败: {error}"))?;
+    let yaml = serde_yaml::to_string(&config).map_err(|error| format!("序列化配置失败: {error}"))?;
+    tokio::fs::write(&target, yaml)
         .await
         .map_err(|error| format!("导出失败: {error}"))?;
     Ok(target.display().to_string())

@@ -289,7 +289,11 @@ pub async fn import_subscription_text(
         let mut store = state.store.write().await;
         let mut subscription = flux_core::Subscription::new(name, url.clone());
         subscription.source = "file".to_string();
-        subscription.id = format!("sub-{}", crate::state::now_ts());
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        subscription.id = format!("sub-{unique}");
         let id = subscription.id.clone();
         store.subscriptions.push(subscription);
         id
