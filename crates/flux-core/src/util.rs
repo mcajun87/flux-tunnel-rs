@@ -87,7 +87,11 @@ pub fn fnv1a_64(bytes: &[u8]) -> u64 {
 }
 
 pub fn stable_id(input: &str) -> u64 {
-    fnv1a_64(input.as_bytes())
+    // JavaScript numbers are IEEE-754 doubles and only represent integers up
+    // to 2^53 exactly. Node ids cross the Tauri IPC boundary as JSON numbers,
+    // so keep them inside that range or the UI will send rounded ids back and
+    // engine lookups fail.
+    fnv1a_64(input.as_bytes()) & ((1u64 << 53) - 1)
 }
 
 pub fn now_ts() -> i64 {

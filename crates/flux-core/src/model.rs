@@ -184,7 +184,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            mixed_port: 7890,
+            mixed_port: 10808,
             controller_port: 9090,
             secret: "flux-tunnel".to_string(),
             allow_lan: false,
@@ -199,7 +199,7 @@ impl Default for Settings {
             close_to_tray: true,
             engine_path: String::new(),
             custom_rules: Vec::new(),
-            test_url: "http://www.gstatic.com/generate_204".to_string(),
+            test_url: "https://www.gstatic.com/generate_204".to_string(),
             test_timeout_ms: 5000,
             test_concurrency: 16,
             max_engine_nodes: 0,

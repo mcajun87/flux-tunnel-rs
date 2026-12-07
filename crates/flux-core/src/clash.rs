@@ -24,7 +24,7 @@ pub struct EngineOptions {
 impl Default for EngineOptions {
     fn default() -> Self {
         Self {
-            mixed_port: 7890,
+            mixed_port: 10808,
             controller_port: 9090,
             secret: "flux-tunnel".to_string(),
             mode: "rule".to_string(),

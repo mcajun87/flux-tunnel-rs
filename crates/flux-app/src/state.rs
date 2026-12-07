@@ -37,6 +37,9 @@ pub struct Store {
     pub installed_at: i64,
     #[serde(default)]
     pub initialized: bool,
+    /// 0 = ids generated before the 53-bit migration.
+    #[serde(default)]
+    pub id_version: u32,
 }
 
 fn default_version() -> u32 {
@@ -54,6 +57,7 @@ impl Default for Store {
             nodes: Vec::new(),
             installed_at: now_ts(),
             initialized: false,
+            id_version: 0,
         }
     }
 }
@@ -223,6 +227,7 @@ pub struct AppState {
     pub testing: std::sync::atomic::AtomicBool,
     pub cancel_tests: std::sync::atomic::AtomicBool,
     pub close_to_tray: std::sync::atomic::AtomicBool,
+    pub engine_pid: std::sync::atomic::AtomicU32,
 }
 
 impl AppState {
@@ -239,6 +244,7 @@ impl AppState {
             testing: std::sync::atomic::AtomicBool::new(false),
             cancel_tests: std::sync::atomic::AtomicBool::new(false),
             close_to_tray: std::sync::atomic::AtomicBool::new(close_to_tray),
+            engine_pid: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
@@ -267,15 +273,30 @@ impl AppState {
     }
 
     pub fn push_log(&self, app: &AppHandle, level: &str, message: impl Into<String>) {
+        let message = message.into();
         let line = LogLine {
             ts: now_ts(),
             level: level.to_string(),
-            message: message.into(),
+            message: message.clone(),
         };
         if let Ok(mut logs) = self.logs.lock() {
             logs.push_back(line.clone());
             while logs.len() > 600 {
                 logs.pop_front();
+            }
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.paths.log_file)
+            {
+                use std::io::Write;
+                let _ = writeln!(
+                    file,
+                    "{} [{}] {}",
+                    chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                    level.to_uppercase(),
+                    message
+                );
             }
         }
         let _ = app.emit("log", line);
@@ -300,9 +321,47 @@ pub fn load_store(paths: &Paths) -> Store {
             store.nodes = nodes;
         }
     }
+    migrate_node_ids(&mut store);
+    // Migrate the old defaults once, so existing installs pick up the new
+    // mixed port and HTTPS test URL.
+    if store.settings.mixed_port == 7890 {
+        store.settings.mixed_port = 10808;
+    }
+    if store.settings.test_url == "http://www.gstatic.com/generate_204" {
+        store.settings.test_url = "https://www.gstatic.com/generate_204".to_string();
+    }
     store.apply_favorites();
     store.bootstrap();
     store
+}
+
+/// Recompute legacy 64-bit ids with the 53-bit hash used by the UI. Without
+/// this, every id above 2^53 is rounded by JavaScript and engine lookups fail.
+fn migrate_node_ids(store: &mut Store) {
+    if store.id_version >= 1 {
+        return;
+    }
+    let mut mapping = std::collections::HashMap::new();
+    for node in &mut store.nodes {
+        if let Ok(parsed) = flux_core::parser::parse_uri(&node.raw) {
+            let new_id = flux_core::util::stable_id(&parsed.fingerprint);
+            if new_id != node.id {
+                mapping.insert(node.id, new_id);
+                node.id = new_id;
+            }
+        }
+    }
+    if let Some(selected) = store.selected_node {
+        if let Some(new_id) = mapping.get(&selected) {
+            store.selected_node = Some(*new_id);
+        }
+    }
+    store.favorite_ids = store
+        .favorite_ids
+        .iter()
+        .map(|id| mapping.get(id).copied().unwrap_or(*id))
+        .collect();
+    store.id_version = 1;
 }
 
 pub fn now_ts() -> i64 {

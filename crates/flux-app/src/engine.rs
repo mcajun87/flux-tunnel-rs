@@ -100,10 +100,34 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
     }
 
     let state = app.state::<AppState>();
-    let (settings, nodes, selected) = {
+    let (mut settings, nodes, selected) = {
         let store = state.store.read().await;
         (store.settings.clone(), store.nodes.clone(), store.selected_node)
     };
+
+    let controller_port = find_free_port(settings.controller_port);
+    let mixed_port = find_free_port(settings.mixed_port);
+    if mixed_port != settings.mixed_port {
+        state.push_log(
+            &app,
+            "warn",
+            format!(
+                "混合端口 {} 已被占用，改用 {}（可能是上次异常退出残留的 clash-rs）",
+                settings.mixed_port, mixed_port
+            ),
+        );
+        settings.mixed_port = mixed_port;
+        let mut store = state.store.write().await;
+        store.settings.mixed_port = mixed_port;
+    }
+    settings.controller_port = controller_port;
+    let secret = format!(
+        "flux-{:016x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos() as u64)
+            .unwrap_or(0)
+    );
 
     let engine_path = state
         .paths
@@ -127,7 +151,7 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
     let options = EngineOptions {
         mixed_port: settings.mixed_port,
         controller_port: settings.controller_port,
-        secret: settings.secret.clone(),
+        secret: secret.clone(),
         mode: settings.mode.clone(),
         log_level: settings.log_level.clone(),
         allow_lan: settings.allow_lan,
@@ -192,12 +216,16 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
         engine.current = selected;
         engine.mixed_port = settings.mixed_port;
         engine.controller_port = settings.controller_port;
-        engine.secret = settings.secret.clone();
+        engine.secret = secret;
         engine.started_at = Some(now_ts());
         engine.engine_path = Some(engine_path.clone());
         engine.version = None;
         engine.pid = pid;
+        state
+            .engine_pid
+            .store(pid.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
     }
+    let _ = state.persist_store().await;
     emit_engine(&app).await;
 
     if let Some(stdout) = stdout {
@@ -214,8 +242,7 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure_geoip(engine_path: &std::path::Path, runtime: &std::path::Path, app: &AppHandle) {
-    let target = runtime.join("Country.mmdb");
+fn ensure_geoip(engine_path: &std::path::Path, runtime: &std::path::Path, app: &AppHandle) {    let target = runtime.join("Country.mmdb");
     if target.is_file() {
         return;
     }
@@ -238,6 +265,20 @@ fn ensure_geoip(engine_path: &std::path::Path, runtime: &std::path::Path, app: &
             return;
         }
     }
+}
+
+fn find_free_port(preferred: u16) -> u16 {
+    let preferred = preferred.max(1);
+    for offset in 0..=20u16 {
+        let port = preferred.saturating_add(offset);
+        if port == 0 {
+            break;
+        }
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    preferred
 }
 
 fn spawn_log_reader<R>(app: AppHandle, reader: R)where
@@ -353,6 +394,9 @@ async fn fail_engine(app: &AppHandle, reason: &str) {
         engine.error = Some(reason.to_string());
         engine.names.clear();
         engine.pid = None;
+        state
+            .engine_pid
+            .store(0, std::sync::atomic::Ordering::Relaxed);
     }
     state.push_log(app, "error", format!("引擎启动失败: {reason}"));
     emit_engine(app).await;
@@ -378,6 +422,9 @@ pub async fn stop_engine(app: &AppHandle) -> Result<(), String> {
         engine.version = None;
         engine.error = None;
     }
+    state
+        .engine_pid
+        .store(0, std::sync::atomic::Ordering::Relaxed);
     let was_proxy = {
         let mut store = state.store.write().await;
         let was = store.settings.system_proxy;

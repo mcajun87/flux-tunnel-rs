@@ -5,7 +5,8 @@ use flux_core::{build_engine_config, EngineOptions, Node, Settings, Subscription
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cmp::Ordering;
-use std::sync::atomic::Ordering as AtomicOrdering;
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Semaphore;
@@ -306,8 +307,14 @@ pub async fn test_delays(
     if info.status != engine::EngineStatus::Running {
         return Err("请先启动引擎再测速".to_string());
     }
+    let mut seen = HashSet::new();
+    let ids: Vec<u64> = ids
+        .into_iter()
+        .filter(|id| seen.insert(*id))
+        .take(2000)
+        .collect();
     if ids.is_empty() {
-        return Ok(0);
+        return Err("没有可测速的节点".to_string());
     }
     if state.testing.swap(true, AtomicOrdering::SeqCst) {
         return Err("已有测速任务正在运行".to_string());
@@ -322,9 +329,31 @@ pub async fn test_delays(
             store.settings.test_concurrency.clamp(1, 64),
         )
     };
-    let ids: Vec<u64> = ids.into_iter().take(2000).collect();
     let total = ids.len();
+    let mapped = {
+        let engine = state.engine.lock().await;
+        ids.iter()
+            .filter(|id| engine.names.contains_key(id))
+            .count()
+    };
+    state.push_log(
+        &app,
+        "info",
+        format!(
+            "测速节点映射：{mapped}/{total} 个已加载到引擎（引擎共 {} 个）",
+            engine::engine_info(&app).await.node_count
+        ),
+    );
+    let _ = app.emit("test-start", json!({ "total": total }));
+    state.push_log(
+        &app,
+        "info",
+        format!("开始测速：{total} 个节点，并发 {concurrency}，测速地址 {test_url}"),
+    );
+
     let semaphore = Arc::new(Semaphore::new(concurrency));
+    let ok_count = Arc::new(AtomicUsize::new(0));
+    let fail_count = Arc::new(AtomicUsize::new(0));
 
     tauri::async_runtime::spawn(async move {
         let mut handles = Vec::new();
@@ -339,16 +368,35 @@ pub async fn test_delays(
             let app = app.clone();
             let semaphore = semaphore.clone();
             let test_url = test_url.clone();
+            let ok_count = ok_count.clone();
+            let fail_count = fail_count.clone();
             handles.push(tauri::async_runtime::spawn(async move {
                 let Ok(_permit) = semaphore.acquire().await else {
                     return;
                 };
                 let result = engine::proxy_delay(&app, id, &test_url, timeout_ms).await;
+                match &result {
+                    Ok(_) => {
+                        ok_count.fetch_add(1, AtomicOrdering::SeqCst);
+                    }
+                    Err(error) => {
+                        let failed = fail_count.fetch_add(1, AtomicOrdering::SeqCst);
+                        if failed < 3 {
+                            let state = app.state::<AppState>();
+                            state.push_log(
+                                &app,
+                                "warn",
+                                format!("测速失败节点 {id}: {error}"),
+                            );
+                        }
+                    }
+                }
+                let latency = result.as_ref().ok().copied().unwrap_or(0);
                 let state = app.state::<AppState>();
                 {
                     let mut store = state.store.write().await;
                     if let Some(node) = store.nodes.iter_mut().find(|node| node.id == id) {
-                        node.latency_ms = Some(result.as_ref().map(|delay| *delay).unwrap_or(0));
+                        node.latency_ms = Some(latency);
                     }
                 }
                 let _ = app.emit(
@@ -367,8 +415,18 @@ pub async fn test_delays(
         }
         let state = app.state::<AppState>();
         state.testing.store(false, AtomicOrdering::SeqCst);
+        let ok = ok_count.load(AtomicOrdering::SeqCst);
+        let failed = fail_count.load(AtomicOrdering::SeqCst);
         let _ = state.persist().await;
-        let _ = app.emit("test-done", json!({ "count": total }));
+        state.push_log(
+            &app,
+            "info",
+            format!("测速完成：成功 {ok} 个，失败 {failed} 个"),
+        );
+        let _ = app.emit(
+            "test-done",
+            json!({ "count": total, "ok": ok, "failed": failed }),
+        );
     });
 
     Ok(total)
@@ -660,6 +718,7 @@ pub async fn clear_logs(app: AppHandle, state: State<'_, AppState>) -> Result<()
     if let Ok(mut logs) = state.logs.lock() {
         logs.clear();
     }
+    let _ = tokio::fs::write(&state.paths.log_file, b"").await;
     let _ = app.emit("logs-cleared", json!({}));
     Ok(())
 }
@@ -734,6 +793,7 @@ fn open_path(path: &std::path::Path) -> Result<(), String> {
 
 pub async fn bootstrap(app: AppHandle) {
     let state = app.state::<AppState>();
+    let _ = state.persist().await;
     let mut seeded = false;
     if let Ok(seed_path) = std::env::var("FLUX_SEED_FILE") {
         let empty = state.store.read().await.nodes.is_empty();

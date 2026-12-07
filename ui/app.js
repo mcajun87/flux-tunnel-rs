@@ -764,10 +764,9 @@ async function startTests(ids) {
   }
   try {
     const count = await invoke("test_delays", { ids });
-    app.testing = true;
-    app.testTotal = count;
-    app.testDone = 0;
-    updateTestProgress();
+    if (!count) {
+      toast("没有可测速的节点", "warn");
+    }
   } catch (error) {
     toast(String(error), "error");
   }
@@ -779,7 +778,9 @@ function updateTestProgress() {
     element.textContent = "";
     return;
   }
-  element.textContent = `测速中 ${app.testDone} / ${app.testTotal}`;
+  element.textContent = app.testTotal
+    ? `测速中 ${app.testDone} / ${app.testTotal}`
+    : "测速中…";
 }
 
 /* ------------------------------------------------------------------ */
@@ -1139,6 +1140,13 @@ async function setupEvents() {
 
   await listen("traffic", (event) => onTraffic(event.payload));
 
+  await listen("test-start", (event) => {
+    app.testing = true;
+    app.testTotal = event.payload?.total || 0;
+    app.testDone = 0;
+    updateTestProgress();
+  });
+
   await listen("delay", (event) => {
     const payload = event.payload;
     app.testDone++;
@@ -1155,9 +1163,14 @@ async function setupEvents() {
     if (app.page === "proxies") app.nodeList.queueRender();
   });
 
-  await listen("test-done", async () => {
+  await listen("test-done", async (event) => {
     app.testing = false;
     updateTestProgress();
+    const payload = event.payload || {};
+    const summary =
+      typeof payload.ok === "number"
+        ? `测速完成：成功 ${payload.ok} 个，失败 ${payload.failed || 0} 个`
+        : "测速完成";
     if (app.autoSelectAfterTest) {
       app.autoSelectAfterTest = false;
       try {
@@ -1172,7 +1185,7 @@ async function setupEvents() {
         toast(String(error), "warn");
       }
     } else {
-      toast("测速完成", "success");
+      toast(summary, "success", 4000);
     }
     await refreshState();
     if (app.page === "proxies") app.nodeList.render();

@@ -71,7 +71,7 @@ fn force_window_size(app: &tauri::AppHandle, logical_width: f64, logical_height:
 
 fn main() {
     enable_dpi_awareness();
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle().clone();
             let paths = state::Paths::new(&handle).map_err(|error| error.to_string())?;
@@ -156,6 +156,25 @@ fn main() {
             commands::export_config,
             commands::quit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running FluxTunnel");
+        .build(tauri::generate_context!())
+        .expect("error while building FluxTunnel");
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            let state = app_handle.state::<state::AppState>();
+            let pid = state
+                .engine_pid
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if pid > 0 {
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", &pid.to_string(), "/T", "/F"])
+                        .creation_flags(0x0800_0000)
+                        .output();
+                }
+            }
+        }
+    });
 }
