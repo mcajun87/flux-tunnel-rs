@@ -73,7 +73,7 @@ cd crates/flux-app
 cargo tauri build
 ```
 
-CI（`.github/workflows/build.yml`）会为 Windows / macOS / Linux 下载对应 clash-rs 并生成安装包。
+CI（`.github/workflows/build.yml`）会下载 Windows 版 clash-rs 并生成 NSIS 安装包；`.github/workflows/android.yml` 会打包 FlClash 的 arm64 / armv7 APK（Android 端直接使用 FlClash）。
 
 ## 开发辅助
 
