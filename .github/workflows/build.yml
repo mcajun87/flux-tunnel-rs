@@ -166,30 +166,15 @@ jobs:
 
       - name: Prepare signing key
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
           set -euo pipefail
-          tag="v${{ steps.version.outputs.version }}"
-          keypass="fluxtunnel"
-          if [ -n "${KEYSTORE_B64:-}" ]; then
-            printf '%s' "$KEYSTORE_B64" | base64 -d > flux.keystore
-            echo "keystore: from secret ANDROID_KEYSTORE_B64"
-          elif gh release download "$tag" -p flux-signing.keystore -O flux.keystore --clobber \
-              --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && [ -s flux.keystore ]; then
-            echo "keystore: reused from release $tag"
-          else
-            keytool -genkeypair -keystore flux.keystore -alias flux \
-              -storepass "$keypass" -keypass "$keypass" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=FluxTunnel, O=FluxTunnel, C=CN"
-            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              gh release upload "$tag" flux.keystore --clobber --repo "$GITHUB_REPOSITORY"
-              echo "keystore: generated and stored on release $tag (future runs reuse it)"
-            else
-              echo "::warning::release $tag not found, using a throwaway keystore for this run"
-            fi
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::error::ANDROID_KEYSTORE_B64 secret is not set"
+            exit 1
           fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > flux.keystore
+          echo "keystore: loaded from ANDROID_KEYSTORE_B64"
 
       - name: Repack and sign APKs
         env:

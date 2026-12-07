@@ -38,9 +38,9 @@ https://ghfast.top/https://raw.githubusercontent.com/mcajun87/free-node-aggregat
 
 ## 签名
 
-- 首次打包时 CI 生成 `flux-signing.keystore` 并作为 Release 资产保存，后续版本自动从该 Release 下载复用，因此**同一条发布线的包可以互相覆盖升级**。
-- 若要改用你自己的密钥，在仓库 Secrets 添加 `ANDROID_KEYSTORE_B64`（keystore 的 base64），CI 会优先使用它；此时口令固定为 `fluxtunnel`，别名 `flux`。
-- 更换密钥后，旧包与新包签名不同，升级需要先卸载。
+- 签名密钥只保存在仓库 Secrets 的 `ANDROID_KEYSTORE_B64`（keystore 文件内容的 base64），CI 每次从该 secret 还原，不生成新密钥、也不把密钥作为 Release 资产公开。
+- keystore 口令固定为 `fluxtunnel`，别名 `flux`。缺 secret 时 CI 直接失败，不会用临时密钥签出无法升级的包。
+- 该 keystore 自 0.1.6 起沿用，因此 0.1.6 之后的包可覆盖升级；更换密钥后旧包与新包签名不同，升级需要先卸载。
 
 ## 已知限制
 
