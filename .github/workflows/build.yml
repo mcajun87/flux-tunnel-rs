@@ -78,26 +78,26 @@ jobs:
           $exe = Get-ChildItem -Path "target/release/bundle/nsis","crates/flux-app/target/release/bundle/nsis" -Filter *.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
-          $notes = @"
-## 0.1.5
-
-### 新增
-- **Xray 兜底内核（sidecar）**：mihomo 仍为主引擎（独占混合端口、规则、流量统计与系统代理），Xray 作为本地 socks 上游由 mihomo 拨号。设置里可开关、指定 xray.exe 路径与 socks 端口，并按协议分配内核（Core 类型）；切到 Xray 节点时只重启侧车，混合端口与系统代理不抖动。
-- **DNS 设置**：直连 DNS、远程 DNS（DoH/DoT）、Bootstrap DNS、阻止 AAAA 查询、DNS Hosts（``domain ip`` 与 ``ip domain`` 两种写法都支持）。
-- **系统代理例外**：自定义 ProxyOverride 列表，留空沿用内置局域网例外。
-- **智能选择方式**：最低延迟 / 最快速度；速度模式会对延迟最低的 4 个节点做真实下载测速再选，失败自动退回延迟排序。
-- **出站预解析**：启动前把节点服务器域名解析好写入 dns.hosts（最多 200 个域名、3 秒预算），拨号不再等 DNS。
-- 关于页显示 Xray 兜底状态；保存设置后会提示哪些改动需要重启引擎。
-
-### New (English)
-- Xray sidecar as a dialable local socks upstream for mihomo, with per-protocol core mapping.
-- Configurable DNS (direct / remote DoH / bootstrap / block AAAA / hosts) and system-proxy bypass list.
-- Smart select by latency or measured download speed, plus best-effort outbound pre-resolution.
-
-### 说明
-- 安装包现在同时携带 mihomo 与 xray.exe，体积因此增加约 35 MB。
-- Xray 不支持 Hysteria2 / TUIC / WireGuard，这些协议固定由 mihomo 承载。
-"@
+          $notes = @(
+            "## 0.1.5",
+            "",
+            "### 新增",
+            "- **Xray 兜底内核（sidecar）**：mihomo 仍为主引擎（独占混合端口、规则、流量统计与系统代理），Xray 作为本地 socks 上游由 mihomo 拨号；设置里可开关、指定 xray.exe 路径与 socks 端口，并按协议分配内核（Core 类型），切到 Xray 节点时只重启侧车，混合端口与系统代理不抖动。",
+            "- **DNS 设置**：直连 DNS、远程 DNS（DoH/DoT）、Bootstrap DNS、阻止 AAAA 查询、DNS Hosts（domain ip 与 ip domain 两种写法都支持）。",
+            "- **系统代理例外**：自定义 ProxyOverride 列表，留空沿用内置局域网例外。",
+            "- **智能选择方式**：最低延迟 / 最快速度；速度模式会对延迟最低的 4 个节点做真实下载测速再选，失败自动退回延迟排序。",
+            "- **出站预解析**：启动前把节点服务器域名解析好写入 dns.hosts（最多 200 个域名、3 秒预算），拨号不再等 DNS。",
+            "- 关于页显示 Xray 兜底状态；保存设置后会提示哪些改动需要重启引擎。",
+            "",
+            "### New (English)",
+            "- Xray sidecar as a dialable local socks upstream for mihomo, with per-protocol core mapping.",
+            "- Configurable DNS (direct / remote DoH / bootstrap / block AAAA / hosts) and system-proxy bypass list.",
+            "- Smart select by latency or measured download speed, plus best-effort outbound pre-resolution.",
+            "",
+            "### 说明",
+            "- 安装包现在同时携带 mihomo 与 xray.exe，体积因此增加约 35 MB。",
+            "- Xray 不支持 Hysteria2 / TUIC / WireGuard，这些协议固定由 mihomo 承载。"
+          ) -join "`n"
           gh release view v0.1.5 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
             gh release create v0.1.5 $exe.FullName --title "FluxTunnel 0.1.5" --notes $notes
