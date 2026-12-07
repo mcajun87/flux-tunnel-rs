@@ -216,9 +216,27 @@ pub struct Settings {
     pub speed_test_url: String,
 
     // ---- Outbound pre-resolution ----
-    /// Resolve proxy server hostnames into `dns.hosts` before the engine
-    /// starts, so dialing a node never waits for a DNS round trip.
+    /// Legacy switch kept so older stores keep working; `presolve_mode`
+    /// supersedes it and `true` here is read as `hosts`.
     pub outbound_presolve: bool,
+    /// `off` | `hosts` | `proxy-only`
+    ///
+    /// v2rayN exposes this as "Outbound 域名预解析方式"; `hosts` writes every
+    /// resolved proxy host into `dns.hosts`, `proxy-only` resolves just the
+    /// selected node so startup is not blocked by thousands of lookups.
+    pub presolve_mode: String,
+
+    // ---- Routing preset (v2rayN style "路由设置") ----
+    /// `bypass` (V4-绕过大陆/Whitelist) | `blacklist` (V4-黑名单) | `global`
+    pub route_profile: String,
+
+    // ---- System proxy mode (v2rayN style "系统代理设置") ----
+    /// `off` | `auto` | `unchanged`
+    pub system_proxy_mode: String,
+
+    // ---- Diagnostics ----
+    /// Persist panic / crash records locally; never uploaded.
+    pub crash_dump: bool,
 }
 
 impl Default for Settings {
@@ -260,6 +278,10 @@ impl Default for Settings {
             proxy_bypass: String::new(),
             smart_select: "latency".to_string(),
             speed_test_url: "https://cachefly.cachefly.net/10mb.test".to_string(),
+            presolve_mode: "off".to_string(),
+            route_profile: "bypass".to_string(),
+            system_proxy_mode: "off".to_string(),
+            crash_dump: false,
             outbound_presolve: false,
         }
     }
@@ -296,6 +318,38 @@ impl Settings {
                     CoreKind::Mihomo
                 }
             }
+        }
+    }
+
+    /// Normalized outbound pre-resolution mode. The legacy boolean is honoured
+    /// so a store written before this option existed keeps its behaviour.
+    pub fn presolve(&self) -> &'static str {
+        match self.presolve_mode.as_str() {
+            "hosts" => "hosts",
+            "proxy-only" => "proxy-only",
+            "off" if self.outbound_presolve => "hosts",
+            _ => "off",
+        }
+    }
+
+    /// `bypass` | `blacklist` | `global`, defaulting to the v2rayN whitelist
+    /// preset because that is what this app has always generated.
+    pub fn route_profile(&self) -> &'static str {
+        match self.route_profile.as_str() {
+            "blacklist" => "blacklist",
+            "global" => "global",
+            _ => "bypass",
+        }
+    }
+
+    /// Whether the system proxy should currently be pointing at the engine.
+    /// `unchanged` keeps whatever the user had before the app touched it, which
+    /// is why it must never be treated as "enabled".
+    pub fn system_proxy_active(&self) -> bool {
+        match self.system_proxy_mode.as_str() {
+            "auto" => true,
+            "off" => false,
+            _ => self.system_proxy,
         }
     }
 }

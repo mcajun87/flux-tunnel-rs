@@ -87,9 +87,30 @@ async fn download_subscription(
     app: AppHandle,
     url: &str,
     user_agent: &str,
+    via_proxy: bool,
 ) -> Result<String, String> {
     let state = app.state::<AppState>();
-    let client = state.http.clone();
+    // "更新订阅(通过代理)" in v2rayN exists for the case where the subscription
+    // host is only reachable once the tunnel is up, so the request must go
+    // through the local mixed port rather than the system's direct route.
+    let client = if via_proxy {
+        let port = state.store.read().await.settings.mixed_port;
+        state.push_log(
+            &app,
+            "info",
+            format!("订阅下载走本地代理 127.0.0.1:{port}"),
+        );
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(150))
+            .proxy(
+                reqwest::Proxy::all(format!("http://127.0.0.1:{port}"))
+                    .map_err(|error| format!("代理配置无效: {error}"))?,
+            )
+            .build()
+            .map_err(|error| format!("创建代理客户端失败: {error}"))?
+    } else {
+        state.http.clone()
+    };
     let mut errors: Vec<String> = Vec::new();
     for candidate in candidates(url) {
         match download_once(&client, &candidate, user_agent, &app).await {
@@ -168,7 +189,11 @@ async fn download_github_api(client: &reqwest::Client, url: &str) -> Result<Stri
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-pub async fn refresh_subscription(app: AppHandle, subscription_id: String) -> Result<RefreshReport, String> {
+pub async fn refresh_subscription(
+    app: AppHandle,
+    subscription_id: String,
+    via_proxy: bool,
+) -> Result<RefreshReport, String> {
     let started = std::time::Instant::now();
     let state = app.state::<AppState>();
     let subscription = {
@@ -192,6 +217,7 @@ pub async fn refresh_subscription(app: AppHandle, subscription_id: String) -> Re
         app.clone(),
         &subscription.url,
         &subscription.user_agent,
+        via_proxy,
     )
     .await?;
 
@@ -360,7 +386,7 @@ pub fn spawn_auto_refresh_loop(app: AppHandle) {
                     .collect()
             };
             for id in due {
-                if let Err(error) = refresh_subscription(app.clone(), id.clone()).await {
+                if let Err(error) = refresh_subscription(app.clone(), id.clone(), false).await {
                     let state = app.state::<AppState>();
                     state.push_log(&app, "warn", format!("自动更新订阅 {id} 失败: {error}"));
                     let mut store = state.store.write().await;

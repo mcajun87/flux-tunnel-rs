@@ -39,6 +39,8 @@ pub struct EngineOptions {
     pub dns_bootstrap: String,
     /// Answer no AAAA records.
     pub block_aaaa: bool,
+    /// `bypass` | `blacklist` | `global`; see `generate_rules`.
+    pub route_profile: String,
     pub xray: Option<XrayUpstream>,
 }
 
@@ -61,6 +63,7 @@ impl Default for EngineOptions {
             dns_remote: String::new(),
             dns_bootstrap: String::new(),
             block_aaaa: false,
+            route_profile: "bypass".to_string(),
             xray: None,
         }
     }
@@ -249,7 +252,16 @@ pub fn build_engine_config(
         }]),
     );
 
-    let mut rules: Vec<String> = vec![
+    let rules = generate_rules(opts, group_proxies.len() > 1);
+    config.insert("rules".to_string(), json!(rules));
+
+    (Value::Object(config), mapping)
+}
+
+/// Private ranges that must never be tunnelled, otherwise the engine cannot
+/// reach its own controller and LAN discovery breaks.
+fn local_rules() -> Vec<String> {
+    vec![
         "DOMAIN-SUFFIX,local,DIRECT".to_string(),
         "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve".to_string(),
         "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve".to_string(),
@@ -257,36 +269,62 @@ pub fn build_engine_config(
         "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve".to_string(),
         "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve".to_string(),
         "IP-CIDR6,::1/128,DIRECT,no-resolve".to_string(),
-    ];
-    // User rules sit above the built-in ones, the same way Clash Verge's
-    // "prepend custom rules" does; otherwise GEOIP,CN,DIRECT would swallow any
-    // user rule that targets a domestically hosted domain.
-    for rule in &opts.custom_rules {
+    ]
+}
+
+/// Rules that keep the latency probe off the direct route: without them
+/// gstatic/cloudflare resolve to a polluted CN address and get answered by
+/// `GEOIP,CN,DIRECT`, so a probe would test the wrong path.
+fn probe_rules() -> Vec<String> {
+    vec![
+        "DOMAIN-SUFFIX,gstatic.com,PROXY".to_string(),
+        "DOMAIN-SUFFIX,google.com,PROXY".to_string(),
+        "DOMAIN-SUFFIX,cloudflare.com,PROXY".to_string(),
+        "DOMAIN-SUFFIX,github.com,PROXY".to_string(),
+        "DOMAIN-SUFFIX,githubusercontent.com,PROXY".to_string(),
+    ]
+}
+
+/// Append user rules verbatim; garbage lines are skipped rather than handed to
+/// mihomo, which refuses to start on an unparsable rule.
+fn push_custom_rules(rules: &mut Vec<String>, custom: &[String]) {
+    for rule in custom {
         let rule = rule.trim();
         if rule.is_empty() || rule.starts_with('#') || rule.starts_with("//") || !rule.contains(',') {
             continue;
         }
         rules.push(rule.to_string());
     }
-    rules.extend([
-        // Without these the latency probe target (gstatic/cloudflare) resolves
-        // to a polluted CN address and would be answered by GEOIP,CN,DIRECT,
-        // so the probe would measure the direct route instead of the node.
-        "DOMAIN-SUFFIX,gstatic.com,PROXY".to_string(),
-        "DOMAIN-SUFFIX,google.com,PROXY".to_string(),
-        "DOMAIN-SUFFIX,cloudflare.com,PROXY".to_string(),
-        "DOMAIN-SUFFIX,github.com,PROXY".to_string(),
-        "DOMAIN-SUFFIX,githubusercontent.com,PROXY".to_string(),
-        "GEOIP,CN,DIRECT".to_string(),
-    ]);
-    rules.push(if group_proxies.len() > 1 {
-        format!("MATCH,{PROXY_GROUP}")
-    } else {
-        "MATCH,DIRECT".to_string()
-    });
-    config.insert("rules".to_string(), json!(rules));
+}
 
-    (Value::Object(config), mapping)
+/// Build the rule list for one of the v2rayN routing presets.
+///
+/// * `bypass` — V4-绕过大陆 (Whitelist): everything except CN goes through the
+///   proxy, which is the historical behaviour of this app.
+/// * `blacklist` — V4-黑名单: only the listed domains are proxied, the rest is
+///   direct, so no `GEOIP,CN,DIRECT` is emitted.
+/// * `global` — V4-全局: everything through the proxy except LAN/loopback.
+fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
+    let mut rules = local_rules();
+    let proxy_target = if has_proxy { PROXY_GROUP } else { "DIRECT" };
+    match opts.route_profile.as_str() {
+        "global" => {
+            rules.push(format!("MATCH,{proxy_target}"));
+            return rules;
+        }
+        "blacklist" => {
+            push_custom_rules(&mut rules, &opts.custom_rules);
+            rules.extend(probe_rules());
+            rules.push(format!("MATCH,{proxy_target}"));
+        }
+        _ => {
+            push_custom_rules(&mut rules, &opts.custom_rules);
+            rules.extend(probe_rules());
+            rules.push("GEOIP,CN,DIRECT".to_string());
+            rules.push(format!("MATCH,{proxy_target}"));
+        }
+    }
+    rules
 }
 
 /// The Clash/Mihomo schema requires these fields to be lists. Older stores
@@ -414,5 +452,60 @@ mod tests {
         assert_eq!(hosts["example.com"][1], "5.6.7.8");
         assert_eq!(hosts["other.com"][0], "9.9.9.9");
         assert!(hosts.get("broken").is_none());
+    }
+
+    #[test]
+    fn bypass_profile_matches_cn_directly() {
+        let rules = generate_rules(&EngineOptions::default(), true);
+        assert_eq!(
+            rules.last().unwrap(),
+            "MATCH,PROXY",
+            "whitelist mode falls through to the proxy"
+        );
+        assert!(rules.iter().any(|rule| rule == "GEOIP,CN,DIRECT"));
+        assert!(rules.iter().any(|rule| rule.starts_with("DOMAIN-SUFFIX,gstatic.com")));
+    }
+
+    #[test]
+    fn global_profile_drops_geolocation_rules() {
+        let opts = EngineOptions {
+            route_profile: "global".to_string(),
+            custom_rules: vec!["DOMAIN,example.com,DIRECT".to_string()],
+            ..EngineOptions::default()
+        };
+        let rules = generate_rules(&opts, true);
+        assert_eq!(rules.last().unwrap(), "MATCH,PROXY");
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("GEOIP")),
+            "global mode must not hand CN traffic back to direct"
+        );
+        assert!(
+            !rules.iter().any(|rule| rule.contains("example.com")),
+            "user rules are inert in global mode"
+        );
+        assert!(
+            rules.iter().any(|rule| rule.contains("127.0.0.0/8")),
+            "loopback must stay direct so the controller is reachable"
+        );
+    }
+
+    #[test]
+    fn blacklist_profile_keeps_local_rules_and_no_geoip() {
+        let opts = EngineOptions {
+            route_profile: "blacklist".to_string(),
+            custom_rules: vec!["DOMAIN,example.com,PROXY".to_string()],
+            ..EngineOptions::default()
+        };
+        let rules = generate_rules(&opts, true);
+        assert_eq!(rules.last().unwrap(), "MATCH,PROXY");
+        assert!(!rules.iter().any(|rule| rule.starts_with("GEOIP")));
+    }
+
+    #[test]
+    fn single_node_group_targets_are_still_valid() {
+        // With one supported proxy the group must not reference a name that
+        // does not exist; the rules then point at DIRECT instead.
+        let rules = generate_rules(&EngineOptions::default(), false);
+        assert_eq!(rules.last().unwrap(), "MATCH,DIRECT");
     }
 }

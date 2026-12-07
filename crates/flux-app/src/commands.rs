@@ -364,11 +364,13 @@ pub async fn test_delays(
     state: State<'_, AppState>,
     ids: Vec<u64>,
     url: Option<String>,
+    mode: Option<String>,
 ) -> Result<usize, String> {
     let info = engine::engine_info(&app).await;
     if info.status != engine::EngineStatus::Running {
         return Err("请先启动引擎再测速".to_string());
     }
+    let measure_speed = mode.as_deref() == Some("speed");
     let mut seen = HashSet::new();
     let requested = ids.len();
     let ids: Vec<u64> = ids
@@ -406,6 +408,10 @@ pub async fn test_delays(
             store.settings.test_concurrency.clamp(1, 64),
         )
     };
+    let (speed_url, mixed_port) = {
+        let store = state.store.read().await;
+        (store.settings.speed_test_url.clone(), store.settings.mixed_port)
+    };
     let total = ids.len();
     let mapped = {
         let engine = state.engine.lock().await;
@@ -421,11 +427,14 @@ pub async fn test_delays(
             engine::engine_info(&app).await.node_count
         ),
     );
-    let _ = app.emit("test-start", json!({ "total": total }));
+    let _ = app.emit("test-start", json!({ "total": total, "mode": if measure_speed { "speed" } else { "latency" } }));
     state.push_log(
         &app,
         "info",
-        format!("开始测速：{total} 个节点，并发 {concurrency}，测速地址 {test_url}"),
+        format!(
+            "开始{}：{total} 个节点，并发 {concurrency}，测速地址 {test_url}",
+            if measure_speed { "延迟+速度测试" } else { "测速" }
+        ),
     );
 
     // Split by core: mihomo answers `/proxies/<name>/delay`, Xray nodes cannot
@@ -509,6 +518,21 @@ pub async fn test_delays(
             }
         }
 
+        if measure_speed {
+            // Throughput can only be measured with real traffic on the node, so
+            // this runs after the latency pass and only over the nodes that
+            // answered, ordered by latency, capped to keep the disruption short.
+            let candidates = collect_speed_candidates(&app, SPEED_BATCH, mixed_port).await;
+            if !candidates.is_empty() {
+                app.state::<AppState>().push_log(
+                    &app,
+                    "info",
+                    format!("对延迟最优的 {} 个节点做下载测速", candidates.len()),
+                );
+                speed_probe(&app, candidates, mixed_port, &speed_url).await;
+            }
+        }
+
         let state = app.state::<AppState>();
         state.testing.store(false, AtomicOrdering::SeqCst);
         let ok = ok_count.load(AtomicOrdering::SeqCst);
@@ -568,12 +592,185 @@ async fn record_delay(
     );
 }
 
+/// How many nodes get a real download test after the latency pass.
+const SPEED_BATCH: usize = 8;
+
+/// Latency-pass survivors that can actually be dialed through the mihomo
+/// listener, ordered by latency. Xray-backed nodes are skipped: switching the
+/// mixed port does not re-route that sidecar, so a download through it would
+/// measure the wrong exit.
+async fn collect_speed_candidates(
+    app: &AppHandle,
+    limit: usize,
+    _mixed_port: u16,
+) -> Vec<(u64, String)> {
+    let state = app.state::<AppState>();
+    let engine = state.engine.lock().await;
+    let store = state.store.read().await;
+    let mut candidates: Vec<(u64, String, u32)> = Vec::new();
+    for node in &store.nodes {
+        if !store.tested_ids.contains(&node.id) {
+            continue;
+        }
+        let Some(latency) = node.latency_ms else {
+            continue;
+        };
+        let Some(name) = engine.names.get(&node.id) else {
+            continue;
+        };
+        if store.settings.xray_enabled
+            && flux_core::xray_protocol::supported(node.protocol.as_str())
+            && node.clash.is_some()
+            && store.settings.core_for(node.protocol.as_str(), true) == CoreKind::Xray
+        {
+            continue;
+        }
+        candidates.push((node.id, name.clone(), latency));
+    }
+    drop(store);
+    drop(engine);
+    candidates.sort_by_key(|(_, _, latency)| *latency);
+    candidates
+        .into_iter()
+        .take(limit)
+        .map(|(id, name, _)| (id, name))
+        .collect()
+}
+
+/// Point the proxy group at each candidate in turn and measure how fast the
+/// configured speed-test file downloads. The user's original node is restored
+/// afterwards so a "test" does not silently change what is in use.
+async fn speed_probe(
+    app: &AppHandle,
+    candidates: Vec<(u64, String)>,
+    mixed_port: u16,
+    url: &str,
+) {
+    let state = app.state::<AppState>();
+    let (controller_port, secret, previous) = {
+        let engine = state.engine.lock().await;
+        (
+            engine.controller_port,
+            engine.secret.clone(),
+            engine
+                .current
+                .and_then(|id| engine.names.get(&id).cloned()),
+        )
+    };
+    let client = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            state.push_log(app, "warn", format!("下载测速客户端创建失败: {error}"));
+            return;
+        }
+    };
+    let proxy = match reqwest::Proxy::all(format!("http://127.0.0.1:{mixed_port}")) {
+        Ok(proxy) => proxy,
+        Err(error) => {
+            state.push_log(app, "warn", format!("下载测速代理配置失败: {error}"));
+            return;
+        }
+    };
+    let downstream = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .proxy(proxy)
+        .build()
+    {
+        Ok(client) => client,
+        Err(error) => {
+            state.push_log(app, "warn", format!("下载测速客户端创建失败: {error}"));
+            return;
+        }
+    };
+
+    let mut tested = 0usize;
+    for (id, name) in &candidates {
+        if state.cancel_tests.load(AtomicOrdering::SeqCst) {
+            break;
+        }
+        let switch = client
+            .put(format!(
+                "http://127.0.0.1:{controller_port}/proxies/PROXY"
+            ))
+            .bearer_auth(&secret)
+            .json(&json!({ "name": name }))
+            .send()
+            .await;
+        if switch.is_err() {
+            continue;
+        }
+        // Give mihomo a moment to tear down the old connection pool.
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+
+        let started = std::time::Instant::now();
+        let bytes = match downstream.get(url).send().await {
+            Ok(response) => {
+                let mut response = response;
+                let mut total = 0u64;
+                loop {
+                    if started.elapsed() >= std::time::Duration::from_secs(6) {
+                        break;
+                    }
+                    match response.chunk().await {
+                        Ok(Some(chunk)) => {
+                            total += chunk.len() as u64;
+                            if total >= 8 * 1024 * 1024 {
+                                break;
+                            }
+                        }
+                        _ => break,
+                    }
+                }
+                total
+            }
+            Err(_) => 0,
+        };
+        let elapsed = started.elapsed().as_secs_f64().max(0.001);
+        let bps = if bytes == 0 {
+            None
+        } else {
+            Some((bytes as f64 / elapsed) as u64)
+        };
+        tested += 1;
+        {
+            let mut store = state.store.write().await;
+            if let Some(node) = store.nodes.iter_mut().find(|node| node.id == *id) {
+                node.speed_bps = bps;
+            }
+        }
+        let _ = app.emit(
+            "speed",
+            json!({
+                "id": id,
+                "speed_bps": bps,
+                "bytes": bytes,
+            }),
+        );
+    }
+
+    if let Some(name) = previous {
+        let _ = client
+            .put(format!(
+                "http://127.0.0.1:{controller_port}/proxies/PROXY"
+            ))
+            .bearer_auth(&secret)
+            .json(&json!({ "name": name }))
+            .send()
+            .await;
+    }
+    state.push_log(app, "info", format!("下载测速完成：{tested} 个节点"));
+}
+
 #[tauri::command]
 pub async fn cancel_tests(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     state.cancel_tests.store(true, AtomicOrdering::SeqCst);
     let _ = app.emit("test-cancel", json!({}));
     Ok(())
 }
+
 
 #[tauri::command]
 pub async fn auto_select_fastest(
@@ -618,6 +815,31 @@ pub async fn auto_select_fastest(
 
     let mut best = ranked[0].0;
     if smart_select == "speed" && !speed_url.trim().is_empty() {
+        // The combined latency+speed test already wrote downlink numbers for
+        // this batch; reuse them instead of switching nodes again, which would
+        // interrupt the connection for another minute.
+        let measured: Option<(u64, u64)> = {
+            let store = state.store.read().await;
+            store
+                .nodes
+                .iter()
+                .filter(|node| batch.is_empty() || batch.contains(&node.id))
+                .filter_map(|node| node.speed_bps.map(|bps| (node.id, bps)))
+                .filter(|(_, bps)| *bps > 0)
+                .max_by_key(|(_, bps)| *bps)
+        };
+        if let Some((id, speed)) = measured {
+            state.push_log(
+                &app,
+                "info",
+                format!(
+                    "按已测速度选中节点 {id}（{:.2} MB/s）",
+                    speed as f64 / 1_048_576.0
+                ),
+            );
+            engine::select_node(&app, id).await?;
+            return Ok(Some(id));
+        }
         let candidates: Vec<u64> = ranked.iter().take(4).map(|(id, _)| *id).collect();
         let mut winner: Option<(u64, u64)> = None;
         for id in candidates {
@@ -731,7 +953,7 @@ pub async fn add_subscription(
     let app2 = app.clone();
     let id = subscription.id.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = subscription::refresh_subscription(app2.clone(), id.clone()).await {
+        if let Err(error) = subscription::refresh_subscription(app2.clone(), id.clone(), false).await {
             let state = app2.state::<AppState>();
             state.push_log(&app2, "error", format!("订阅更新失败: {error}"));
             let mut store = state.store.write().await;
@@ -748,8 +970,10 @@ pub async fn update_subscription(
     app: AppHandle,
     state: State<'_, AppState>,
     id: String,
+    via_proxy: Option<bool>,
 ) -> Result<RefreshReport, String> {
-    match subscription::refresh_subscription(app.clone(), id.clone()).await {
+    let via_proxy = via_proxy.unwrap_or(false);
+    match subscription::refresh_subscription(app.clone(), id.clone(), via_proxy).await {
         Ok(report) => Ok(report),
         Err(error) => {
             let mut store = state.store.write().await;
@@ -806,7 +1030,12 @@ pub async fn import_subscription(
 }
 
 #[tauri::command]
-pub async fn refresh_all(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<RefreshReport>, String> {
+pub async fn refresh_all(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    via_proxy: Option<bool>,
+) -> Result<Vec<RefreshReport>, String> {
+    let via_proxy = via_proxy.unwrap_or(false);
     let ids: Vec<String> = {
         let store = state.store.read().await;
         store
@@ -818,7 +1047,7 @@ pub async fn refresh_all(app: AppHandle, state: State<'_, AppState>) -> Result<V
     };
     let mut reports = Vec::new();
     for id in ids {
-        match subscription::refresh_subscription(app.clone(), id).await {
+        match subscription::refresh_subscription(app.clone(), id, via_proxy).await {
             Ok(report) => reports.push(report),
             Err(error) => {
                 let state = state.inner();
@@ -843,6 +1072,18 @@ pub async fn update_settings(
     next.mode = match next.mode.as_str() {
         "global" | "direct" | "rule" => next.mode.clone(),
         _ => "rule".to_string(),
+    };
+    next.route_profile = match next.route_profile.as_str() {
+        "bypass" | "blacklist" | "global" => next.route_profile.clone(),
+        _ => "bypass".to_string(),
+    };
+    next.presolve_mode = match next.presolve_mode.as_str() {
+        "off" | "hosts" | "proxy-only" => next.presolve_mode.clone(),
+        _ => "off".to_string(),
+    };
+    next.system_proxy_mode = match next.system_proxy_mode.as_str() {
+        "off" | "auto" | "unchanged" => next.system_proxy_mode.clone(),
+        _ => "off".to_string(),
     };
 
     let restart_required = {
@@ -869,6 +1110,8 @@ pub async fn update_settings(
             || old.dns_hosts != next.dns_hosts
             || old.block_aaaa != next.block_aaaa
             || old.outbound_presolve != next.outbound_presolve
+            || old.presolve_mode != next.presolve_mode
+            || old.route_profile != next.route_profile
     };
 
     if next.auto_launch {
@@ -880,6 +1123,9 @@ pub async fn update_settings(
     {
         let mut store = state.store.write().await;
         store.settings = next.clone();
+    }
+    if next.crash_dump {
+        crate::install_crash_dump(&state.paths.data_dir);
     }
     state
         .close_to_tray
@@ -914,10 +1160,62 @@ pub async fn set_system_proxy(
     {
         let mut store = state.store.write().await;
         store.settings.system_proxy = enabled;
+        store.settings.system_proxy_mode = if enabled { "auto" } else { "off" }.to_string();
     }
     state.persist_store().await.map_err(|error| error.to_string())?;
     let _ = app.emit("system-proxy", json!({ "enabled": enabled }));
     Ok(())
+}
+
+/// The three-state system proxy switch v2rayN exposes: `off` clears it, `auto`
+/// points it at the mixed port, `unchanged` leaves the OS setting untouched so
+/// a user who manages their proxy elsewhere is not fought over.
+#[tauri::command]
+pub async fn set_system_proxy_mode(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<Value, String> {
+    let mode = match mode.as_str() {
+        "auto" => "auto",
+        "off" => "off",
+        "unchanged" => "unchanged",
+        _ => return Err("未知的系统代理模式".to_string()),
+    };
+    let (port, bypass) = {
+        let store = state.store.read().await;
+        (
+            store.settings.mixed_port,
+            store.settings.proxy_bypass.clone(),
+        )
+    };
+    if mode == "auto" {
+        let info = engine::engine_info(&app).await;
+        if info.status != engine::EngineStatus::Running {
+            return Err("请先启动引擎".to_string());
+        }
+    }
+    let backup = state.paths.data_dir.join("proxy_backup.txt");
+    match mode {
+        "auto" => crate::sysproxy::set_system_proxy(true, port, &backup, &bypass)?,
+        "off" => crate::sysproxy::set_system_proxy(false, port, &backup, &bypass)?,
+        _ => {}
+    }
+    {
+        let mut store = state.store.write().await;
+        store.settings.system_proxy_mode = mode.to_string();
+        // `unchanged` deliberately keeps the previous flag: we did not touch
+        // the OS setting, so we must not claim it reflects our state.
+        if mode != "unchanged" {
+            store.settings.system_proxy = mode == "auto";
+        }
+    }
+    state.persist_store().await.map_err(|error| error.to_string())?;
+    let _ = app.emit(
+        "system-proxy",
+        json!({ "mode": mode, "enabled": mode == "auto" }),
+    );
+    Ok(json!({ "mode": mode }))
 }
 
 #[tauri::command]
@@ -1033,6 +1331,7 @@ pub async fn export_config(state: State<'_, AppState>) -> Result<String, String>
         dns_remote: settings.dns_remote.clone(),
         dns_bootstrap: settings.dns_bootstrap.clone(),
         block_aaaa: settings.block_aaaa,
+        route_profile: settings.route_profile().to_string(),
         // The exported file is meant for other clients: Xray nodes are exported
         // as plain Clash proxies so the profile stays self-contained.
         xray: None,
@@ -1141,7 +1440,7 @@ pub async fn bootstrap(app: AppHandle) {
             tauri::async_runtime::spawn(async move {
                 let state = app2.state::<AppState>();
                 state.push_log(&app2, "info", "首次启动，正在拉取默认订阅…");
-                if let Err(error) = subscription::refresh_subscription(app2.clone(), id.clone()).await {
+                if let Err(error) = subscription::refresh_subscription(app2.clone(), id.clone(), false).await {
                     state.push_log(&app2, "warn", format!("默认订阅拉取失败: {error}"));
                     let mut store = state.store.write().await;
                     if let Some(entry) = store.subscriptions.iter_mut().find(|entry| entry.id == id) {

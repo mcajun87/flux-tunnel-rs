@@ -70,6 +70,61 @@ fn force_window_size(app: &tauri::AppHandle, logical_width: f64, logical_height:
     let _ = window.center();
 }
 
+/// Keep a local record of panics so a silent exit can be diagnosed later. The
+/// file stays in the app data directory; nothing is uploaded.
+///
+/// The hook can only be installed once (installing it again would chain a
+/// second writer and duplicate every crash file), so the target directory lives
+/// in a static that later calls merely update.
+static CRASH_DIR: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+static CRASH_HOOK_INSTALLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn install_crash_dump(data_dir: &std::path::Path) {
+    if let Ok(mut slot) = CRASH_DIR.lock() {
+        *slot = Some(data_dir.join("crash"));
+    }
+    if CRASH_HOOK_INSTALLED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let dir = CRASH_DIR.lock().ok().and_then(|slot| slot.clone());
+        if let Some(dir) = dir {
+            let _ = std::fs::create_dir_all(&dir);
+            let stamp = unix_stamp();
+            let payload = match info.payload().downcast_ref::<&str>() {
+                Some(text) => (*text).to_string(),
+                None => match info.payload().downcast_ref::<String>() {
+                    Some(text) => text.clone(),
+                    None => "panicked with a non-string payload".to_string(),
+                },
+            };
+            let location = info
+                .location()
+                .map(|loc| format!("{}:{}:{}", loc.file(), loc.line(), loc.column()))
+                .unwrap_or_else(|| "unknown location".to_string());
+            let thread = std::thread::current();
+            let name = thread.name().unwrap_or("unnamed").to_string();
+            let text = format!(
+                "time: {stamp}\nthread: {name}\nlocation: {location}\nmessage: {payload}\n\nbacktrace:\n{}\n",
+                std::backtrace::Backtrace::force_capture()
+            );
+            let _ = std::fs::write(dir.join(format!("panic-{stamp}.log")), text);
+        }
+        default_hook(info);
+    }));
+}
+
+/// Timestamp without pulling in a date library: seconds since the epoch is
+/// enough to order crash files and is what the log viewer sorts by.
+fn unix_stamp() -> String {
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(elapsed) => elapsed.as_secs().to_string(),
+        Err(_) => "0".to_string(),
+    }
+}
+
 fn main() {
     enable_dpi_awareness();
     let app = tauri::Builder::default()
@@ -77,6 +132,11 @@ fn main() {
             let handle = app.handle().clone();
             let paths = state::Paths::new(&handle).map_err(|error| error.to_string())?;
             let store = state::load_store(&paths);
+            // Local crash forensics: written to the data dir only, never sent
+            // anywhere, and only when the user opted in.
+            if store.settings.crash_dump {
+                install_crash_dump(&paths.data_dir);
+            }
             let http = reqwest::Client::builder()
                 .user_agent("FluxTunnel/0.1")
                 .timeout(Duration::from_secs(180))
@@ -149,6 +209,7 @@ fn main() {
             commands::refresh_all,
             commands::update_settings,
             commands::set_system_proxy,
+            commands::set_system_proxy_mode,
             commands::set_tun,
             commands::set_mode,
             commands::start_engine,

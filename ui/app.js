@@ -326,6 +326,7 @@ function renderSubscriptions() {
       }
       <div class="sub-actions">
         <button class="btn ghost small" data-sub-action="update">更新</button>
+        <button class="btn ghost small" data-sub-action="update-proxy" title="经本地混合端口拉取">代理更新</button>
         <button class="btn ghost small" data-sub-action="copy">复制链接</button>
         <button class="btn ghost small" data-sub-action="delete" style="color:var(--danger)">删除</button>
       </div>
@@ -419,7 +420,15 @@ function renderSettings() {
   $("#set-dns-remote").value = s.dns_remote || "";
   $("#set-dns-bootstrap").value = s.dns_bootstrap || "";
   $("#set-block-aaaa").checked = s.block_aaaa !== false;
-  $("#set-outbound-presolve").checked = !!s.outbound_presolve;
+  // Older stores only carry the boolean, so map it onto the three-state select.
+  $("#set-presolve-mode").value = s.presolve_mode
+    ? s.presolve_mode
+    : s.outbound_presolve
+      ? "hosts"
+      : "off";
+  $("#set-route-profile").value = s.route_profile || "bypass";
+  $("#set-system-proxy-mode").value = s.system_proxy_mode || "off";
+  $("#set-crash-dump").checked = !!s.crash_dump;
   $("#set-smart-select").value = s.smart_select || "latency";
   $("#set-speed-url").value = s.speed_test_url || "";
   $("#set-dns-hosts").value = (s.dns_hosts || []).join("\n");
@@ -505,7 +514,15 @@ function bindHome() {
   $("#top-toggle").addEventListener("click", toggleEngine);
   $("#quick-test").addEventListener("click", testAndSelectFastest);
   $("#home-exit-ip").addEventListener("click", refreshExitInfo);
-  $("#quick-update").addEventListener("click", refreshAllSubscriptions);
+  $("#quick-update").addEventListener("click", () => refreshAllSubscriptions(false));
+  $("#refresh-all-direct")?.addEventListener("click", () => refreshAllSubscriptions(false));
+  $("#refresh-all-proxy")?.addEventListener("click", () => {
+    if (!engineRunning()) {
+      toast("通过代理更新需要先启动引擎", "warn");
+      return;
+    }
+    refreshAllSubscriptions(true);
+  });
   $("#quick-restart").addEventListener("click", restartEngine);
   $("#quick-export").addEventListener("click", exportConfig);
   $("#quick-data").addEventListener("click", openDataDir);
@@ -613,10 +630,10 @@ async function testAndSelectFastest() {
   }
 }
 
-async function refreshAllSubscriptions() {
-  toast("正在更新订阅…", "warn", 3000);
+async function refreshAllSubscriptions(viaProxy = false) {
+  toast(viaProxy ? "正在通过代理更新订阅…" : "正在更新订阅…", "warn", 3000);
   try {
-    const reports = await invoke("refresh_all");
+    const reports = await invoke("refresh_all", { viaProxy });
     const total = reports.reduce((sum, report) => sum + report.node_count, 0);
     toast(`订阅更新完成，共 ${fmtNum(total)} 个节点`, "success");
     await refreshState();
@@ -875,7 +892,15 @@ function bindProxyToolbar() {
       toast("当前列表没有可测速的节点", "warn");
       return;
     }
-    startTests(ids);
+    startTests(ids, "latency");
+  });
+  $("#test-speed-visible").addEventListener("click", () => {
+    const ids = [...app.nodeList.cache.values()].slice(0, 500).map((node) => node.id);
+    if (!ids.length) {
+      toast("当前列表没有可测速的节点", "warn");
+      return;
+    }
+    startTests(ids, "speed");
   });
   $("#test-fastest").addEventListener("click", testAndSelectFastest);
   $("#test-cancel").addEventListener("click", async () => {
@@ -888,7 +913,7 @@ function bindProxyToolbar() {
   });
 }
 
-async function startTests(ids) {
+async function startTests(ids, mode = "latency") {
   if (app.testing) {
     toast("正在测速中，请稍候", "warn");
     return;
@@ -902,7 +927,7 @@ async function startTests(ids) {
     return;
   }
   try {
-    const count = await invoke("test_delays", { ids });
+    const count = await invoke("test_delays", { ids, mode });
     if (!count) {
       toast("没有可测速的节点", "warn");
     }
@@ -956,11 +981,16 @@ function bindSubscriptions() {
     const id = card?.dataset.subId;
     const action = button.dataset.subAction;
     if (!id) return;
-    if (action === "update") {
+    if (action === "update" || action === "update-proxy") {
+      const viaProxy = action === "update-proxy";
+      if (viaProxy && !engineRunning()) {
+        toast("通过代理更新需要先启动引擎", "warn");
+        return;
+      }
       button.disabled = true;
-      button.textContent = "更新中…";
+      button.textContent = viaProxy ? "代理更新中…" : "更新中…";
       try {
-        const report = await invoke("update_subscription", { id });
+        const report = await invoke("update_subscription", { id, viaProxy });
         toast(`更新完成：${fmtNum(report.node_count)} 个节点`, "success");
         await refreshState();
         app.nodeList?.reload();
@@ -969,7 +999,7 @@ function bindSubscriptions() {
         toast(String(error), "error", 6000);
       } finally {
         button.disabled = false;
-        button.textContent = "更新";
+        button.textContent = viaProxy ? "代理更新" : "更新";
       }
     } else if (action === "copy") {
       const sub = app.state.subscriptions.find((item) => item.id === id);
@@ -1094,7 +1124,7 @@ function markSettingsDirty() {
 
 function bindSettings() {
   $$(
-    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-dns-hosts,#set-proxy-bypass,#set-outbound-presolve,#set-smart-select,#set-speed-url"
+    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
   ).forEach((element) => {
     element.addEventListener("input", markSettingsDirty);
     element.addEventListener("change", markSettingsDirty);
@@ -1124,7 +1154,11 @@ function bindSettings() {
         .map((item) => item.trim())
         .filter(Boolean),
       block_aaaa: $("#set-block-aaaa").checked,
-      outbound_presolve: $("#set-outbound-presolve").checked,
+      presolve_mode: $("#set-presolve-mode").value,
+      outbound_presolve: $("#set-presolve-mode").value === "hosts",
+      route_profile: $("#set-route-profile").value,
+      system_proxy_mode: $("#set-system-proxy-mode").value,
+      crash_dump: $("#set-crash-dump").checked,
       smart_select: $("#set-smart-select").value,
       speed_test_url: $("#set-speed-url").value.trim(),
       proxy_bypass: $("#set-proxy-bypass").value.trim(),
@@ -1143,6 +1177,13 @@ function bindSettings() {
       const result = await invoke("update_settings", { settings });
       app.state.settings = settings;
       app.settingsDirty = false;
+      // The three-state proxy switch takes effect immediately; a failure here
+      // must not hide the fact that everything else saved fine.
+      try {
+        await invoke("set_system_proxy_mode", { mode: settings.system_proxy_mode });
+      } catch (error) {
+        toast(`系统代理未应用：${error}`, "error");
+      }
       renderSettings();
       toast("设置已保存", "success");
       if (result.restart_required) {

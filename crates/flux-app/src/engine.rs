@@ -289,18 +289,33 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
         dns_hosts: {
             // Pre-resolved proxy servers come first so a user entry for the
             // same domain still wins (it is written into the map last).
-            let mut hosts = if settings.outbound_presolve {
-                let resolved = presolve_hosts(&ordered, Duration::from_secs(3)).await;
-                if !resolved.is_empty() {
-                    state.push_log(
-                        &app,
-                        "info",
-                        format!("出站预解析：{} 个节点域名已写入 dns.hosts", resolved.len()),
-                    );
+            let mut hosts = match settings.presolve() {
+                "hosts" => {
+                    let resolved = presolve_hosts(&ordered, None, Duration::from_secs(3)).await;
+                    if !resolved.is_empty() {
+                        state.push_log(
+                            &app,
+                            "info",
+                            format!("出站预解析：{} 个节点域名已写入 dns.hosts", resolved.len()),
+                        );
+                    }
+                    resolved
                 }
-                resolved
-            } else {
-                Vec::new()
+                "proxy-only" => {
+                    // Only the node that will actually be dialed needs its
+                    // hostname pinned; the rest would cost startup time for
+                    // nothing.
+                    let picked: Vec<flux_core::model::Node> = selected
+                        .and_then(|id| ordered.iter().find(|node| node.id == id).cloned())
+                        .into_iter()
+                        .collect();
+                    let resolved = presolve_hosts(&picked, Some(8), Duration::from_secs(2)).await;
+                    if !resolved.is_empty() {
+                        state.push_log(&app, "info", "出站预解析：已解析当前节点域名");
+                    }
+                    resolved
+                }
+                _ => Vec::new(),
             };
             hosts.extend(settings.dns_hosts.iter().cloned());
             hosts
@@ -309,6 +324,7 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
         dns_remote: settings.dns_remote.clone(),
         dns_bootstrap: settings.dns_bootstrap.clone(),
         block_aaaa: settings.block_aaaa,
+        route_profile: settings.route_profile().to_string(),
         xray: if xray_ids.is_empty() {
             None
         } else {
@@ -917,7 +933,12 @@ pub async fn engine_info(app: &AppHandle) -> EngineInfo {
 /// Only a bounded slice is attempted (the most responsive nodes first, budgeted
 /// in wall-clock time) because a subscription can contain thousands of distinct
 /// hosts and blocking startup on all of them would cost minutes.
-async fn presolve_hosts(nodes: &[flux_core::model::Node], budget: Duration) -> Vec<String> {
+async fn presolve_hosts(
+    nodes: &[flux_core::model::Node],
+    limit: Option<usize>,
+    budget: Duration,
+) -> Vec<String> {
+    let limit = limit.unwrap_or(200);
     let mut candidates: Vec<&flux_core::model::Node> = nodes
         .iter()
         .filter(|node| node.supported() && !node.server.is_empty())
@@ -928,7 +949,7 @@ async fn presolve_hosts(nodes: &[flux_core::model::Node], budget: Duration) -> V
     let mut seen: HashSet<&str> = HashSet::new();
     let mut domains: Vec<&str> = Vec::new();
     for node in candidates {
-        if domains.len() >= 200 {
+        if domains.len() >= limit {
             break;
         }
         if seen.insert(node.server.as_str()) {

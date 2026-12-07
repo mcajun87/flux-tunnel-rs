@@ -231,6 +231,7 @@
                 <button class="chip" id="fav-filter">★ 收藏</button>
                 <div class="flex-spacer"></div>
                 <button class="btn ghost small" id="test-visible">测速当前列表</button>
+                <button class="btn ghost small" id="test-speed-visible" title="先测延迟，再对最优的 8 个节点实测下载速度">测延迟+速度</button>
                 <button class="btn primary small" id="test-fastest">自动选最快</button>
               </div>
               <div class="list-head">
@@ -263,6 +264,8 @@
                 <p>支持 Base64 / 明文节点列表，自动尝试镜像与 GitHub API，内置 v2rayN 风格多订阅管理。</p>
               </div>
               <div class="section-actions">
+                <button class="btn ghost" id="refresh-all-direct" title="不经过代理直接拉取全部订阅">全部·直连更新</button>
+                <button class="btn ghost" id="refresh-all-proxy" title="经本地混合端口拉取全部订阅">全部·代理更新</button>
                 <button class="btn ghost" id="import-file-btn">导入本地文件</button>
                 <button class="btn primary" id="add-sub-btn">添加订阅</button>
                 <input type="file" id="import-file" accept=".txt,.yaml,.yml,.conf,text/plain" hidden />
@@ -347,21 +350,54 @@
                 <div class="form-row"><label>远程 DNS（可选）</label><input class="input" id="set-dns-remote" placeholder="https://dns.cloudflare.com/dns-query" /></div>
                 <div class="form-row"><label>Bootstrap DNS</label><input class="input" id="set-dns-bootstrap" placeholder="119.29.29.29" /></div>
                 <div class="form-row"><label>阻止 AAAA 查询</label><input type="checkbox" id="set-block-aaaa" class="checkbox" /></div>
-                <div class="form-row"><label>出站预解析</label><input type="checkbox" id="set-outbound-presolve" class="checkbox" /></div>
+                <div class="form-row vertical">
+                  <label>出站域名预解析</label>
+                  <select class="select" id="set-presolve-mode">
+                    <option value="off">关闭</option>
+                    <option value="hosts">解析后添加至 DNS Hosts（全部节点）</option>
+                    <option value="proxy-only">仅解析当前节点</option>
+                  </select>
+                </div>
                 <div class="form-row vertical">
                   <label>DNS Hosts</label>
                   <textarea class="textarea" id="set-dns-hosts" rows="4" placeholder="domain ip1 ip2&#10;example.com 1.2.3.4"></textarea>
                 </div>
-                <div class="form-hint">远程 DNS 只对非大陆域名生效，留空则只用直连 DNS。出站预解析会在启动前把节点服务器域名解析好写入 dns.hosts（最多 200 个、限时 3 秒），避免拨号时再等 DNS。每行一条 Hosts 记录。</div>
+                <div class="form-hint">远程 DNS 只对非大陆域名生效，留空则只用直连 DNS。出站预解析会在启动前把节点服务器域名解析好写入 dns.hosts，避免拨号时再等 DNS：全部节点模式最多 200 个、限时 3 秒；仅当前节点模式只解析选中的那一个。每行一条 Hosts 记录。</div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">路由预设</div>
+                <div class="form-row vertical">
+                  <label>分流策略</label>
+                  <select class="select" id="set-route-profile">
+                    <option value="bypass">V4-绕过大陆（Whitelist）</option>
+                    <option value="blacklist">V4-黑名单（Blacklist）</option>
+                    <option value="global">V4-全局（Global）</option>
+                  </select>
+                </div>
+                <div class="form-hint">
+                  绕过大陆：国内 GEOIP 直连，其余走代理（默认）。<br />
+                  黑名单：只有规则里点名的域名走代理，其余全部直连。<br />
+                  全局：除局域网与回环外全部走代理。<br />
+                  预设只在「规则模式」下生效；选择全局模式时顶部的代理模式已会覆盖全部流量。修改后需重启引擎。
+                </div>
               </div>
 
               <div class="card">
                 <div class="card-title">系统代理</div>
                 <div class="form-row vertical">
+                  <label>启动与关闭时的行为</label>
+                  <select class="select" id="set-system-proxy-mode">
+                    <option value="unchanged">不改变系统代理</option>
+                    <option value="auto">自动配置系统代理</option>
+                    <option value="off">清除系统代理</option>
+                  </select>
+                </div>
+                <div class="form-row vertical">
                   <label>例外地址（ProxyOverride）</label>
                   <textarea class="textarea" id="set-proxy-bypass" rows="3" placeholder="留空使用内置局域网例外"></textarea>
                 </div>
-                <div class="form-hint">使用分号分隔，例如 localhost;127.*;10.*;192.168.*。留空即沿用默认列表。</div>
+                <div class="form-hint">自动配置会在连接时把系统代理指向本地混合端口，断开时还原；不改变则完全不碰系统设置，适合自己管理代理的场景。例外地址使用分号分隔，例如 localhost;127.*;10.*;192.168.*。</div>
               </div>
 
               <div class="card">
@@ -379,7 +415,8 @@
                 <div class="form-row"><label>并发数</label><input class="input" id="set-test-concurrency" type="number" min="1" max="64" /></div>
                 <div class="form-row"><label>当前连接信息网址</label><input class="input" id="set-info-url" placeholder="https://www.cloudflare.com/cdn-cgi/trace" /></div>
                 <div class="form-row"><label>引擎加载上限</label><input class="input" id="set-max-nodes" type="number" min="0" placeholder="0 表示全部加载" /></div>
-                <div class="form-hint">加载 2 万+ 节点时首次启动约需 30–60 秒；设置上限可加快启动。</div>
+                <div class="form-row"><label>本地崩溃取证</label><input type="checkbox" id="set-crash-dump" class="checkbox" /></div>
+                <div class="form-hint">加载 2 万+ 节点时首次启动约需 30–60 秒；设置上限可加快启动。崩溃取证只在数据目录的 crash/ 下保存 panic 记录与调用栈，不会自动上传。</div>
               </div>
 
               <div class="card">

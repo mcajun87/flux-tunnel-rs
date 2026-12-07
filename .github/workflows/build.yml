@@ -79,29 +79,203 @@ jobs:
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
           $notes = @(
-            "## 0.1.5",
+            "## 0.1.6",
             "",
             "### 新增",
-            "- **Xray 兜底内核（sidecar）**：mihomo 仍为主引擎（独占混合端口、规则、流量统计与系统代理），Xray 作为本地 socks 上游由 mihomo 拨号；设置里可开关、指定 xray.exe 路径与 socks 端口，并按协议分配内核（Core 类型），切到 Xray 节点时只重启侧车，混合端口与系统代理不抖动。",
-            "- **DNS 设置**：直连 DNS、远程 DNS（DoH/DoT）、Bootstrap DNS、阻止 AAAA 查询、DNS Hosts（domain ip 与 ip domain 两种写法都支持）。",
-            "- **系统代理例外**：自定义 ProxyOverride 列表，留空沿用内置局域网例外。",
-            "- **智能选择方式**：最低延迟 / 最快速度；速度模式会对延迟最低的 4 个节点做真实下载测速再选，失败自动退回延迟排序。",
-            "- **出站预解析**：启动前把节点服务器域名解析好写入 dns.hosts（最多 200 个域名、3 秒预算），拨号不再等 DNS。",
-            "- 关于页显示 Xray 兜底状态；保存设置后会提示哪些改动需要重启引擎。",
+            "- **测速双模式**：节点页新增「测延迟+速度」，先并发测延迟，再对延迟最优的 8 个节点经本地混合端口做真实下载测速，测完自动还原你原来用的节点；「测速当前列表」仍是纯延迟。",
+            "- **订阅直连 / 走代理更新**：订阅页新增「全部·直连更新」「全部·代理更新」，每个订阅卡片新增「代理更新」。走代理时请求经 127.0.0.1 混合端口发出，适合订阅站在直连不可达的环境。",
+            "- **路由预设三档**：V4-绕过大陆（Whitelist，原行为）/ V4-黑名单（Blacklist，只代理规则点名的域名）/ V4-全局（Global，除内网与回环外全走代理）。",
+            "- **出站预解析三态**：关闭 / 解析后添加至 DNS Hosts（全部节点，最多 200 个、3 秒预算）/ 仅解析当前节点。",
+            "- **系统代理三态**：清除系统代理 / 自动配置系统代理 / 不改变系统代理，保存设置后立即生效。",
+            "- **本地崩溃取证**：开启后 panic 记录与调用栈写入数据目录的 crash/，不上传任何内容。",
+            "- **Android 与 Windows 同版本发布**：Android 产物统一命名为 FluxTunnel-<版本>-android-<abi>.apk，与安装包挂在同一个 Release。",
             "",
             "### New (English)",
-            "- Xray sidecar as a dialable local socks upstream for mihomo, with per-protocol core mapping.",
-            "- Configurable DNS (direct / remote DoH / bootstrap / block AAAA / hosts) and system-proxy bypass list.",
-            "- Smart select by latency or measured download speed, plus best-effort outbound pre-resolution.",
+            "- Combined latency + download-speed test on the node page (top 8 by latency, original node restored afterwards).",
+            "- Subscription refresh with optional via-proxy routing through the local mixed port, for both all and current.",
+            "- Three routing presets (whitelist / blacklist / global), three-state outbound pre-resolution, and a three-state system proxy switch.",
+            "- Opt-in local crash dumps under the app data directory.",
+            "- Android APKs are published under the same version and release as the Windows installer.",
             "",
             "### 说明",
-            "- 安装包现在同时携带 mihomo 与 xray.exe，体积因此增加约 35 MB。",
-            "- Xray 不支持 Hysteria2 / TUIC / WireGuard，这些协议固定由 mihomo 承载。"
+            "- 路由预设、预解析方式改动需要重启引擎；系统代理三态与崩溃取证立即生效。",
+            "- 下载测速会依次切换代理组，期间正在使用的连接会有短暂抖动，测完自动还原。",
+            "- Android 包基于官方 FlClash APK 重打包并把应用显示名改为 FluxTunnel，包内 applicationId 仍为 com.follow.clash。"
           ) -join "`n"
-          gh release view v0.1.5 2>$null | Out-Null
+          $tag = "v0.1.6"
+          gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create v0.1.5 $exe.FullName --title "FluxTunnel 0.1.5" --notes $notes
+            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.6 — Windows + Android" --notes $notes
           } else {
-            gh release upload v0.1.5 $exe.FullName --clobber
-            gh release edit v0.1.5 --notes $notes
+            gh release upload $tag $exe.FullName --clobber
+            gh release edit $tag --title "FluxTunnel 0.1.6 — Windows + Android" --notes $notes
           }
+
+  android:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          if [ -z "$version" ]; then
+            echo "::error::version not found in Cargo.toml"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "version: $version"
+
+      - name: Fetch upstream FlClash APKs
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/chen08209/FlClash/releases/latest"
+          curl -fsSL -H "User-Agent: flux-tunnel" "$api" -o release.json
+          upstream=$(jq -r '.tag_name // empty' release.json)
+          if [ -z "$upstream" ]; then
+            echo "::error::no tag_name in FlClash release metadata"
+            exit 1
+          fi
+          echo "upstream: $upstream"
+          echo "$upstream" > FLCLASH_VERSION.txt
+          mkdir -p upstream
+          for abi in arm64 armv7; do
+            url=$(jq -r --arg abi "$abi" \
+              '.assets[] | select(.name | test("android-" + $abi + "\\.apk$")) | .browser_download_url' \
+              release.json | head -n1)
+            if [ -z "$url" ] || [ "$url" = "null" ]; then
+              echo "::error::FlClash ${upstream} has no android-${abi}.apk asset"
+              exit 1
+            fi
+            curl -fL --retry 3 --retry-delay 2 -o "upstream/${abi}.apk" "$url"
+          done
+          ls -lh upstream
+
+      - name: Prepare repack tools
+        run: |
+          set -euo pipefail
+          curl -fsSL -o apktool.jar \
+            https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+          curl -fsSL -o uber-apk-signer.jar \
+            https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar
+          java -jar apktool.jar --version
+          java -jar uber-apk-signer.jar -v
+
+      - name: Prepare signing key
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          tag="v${{ steps.version.outputs.version }}"
+          keypass="fluxtunnel"
+          if [ -n "${KEYSTORE_B64:-}" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > flux.keystore
+            echo "keystore: from secret ANDROID_KEYSTORE_B64"
+          elif gh release download "$tag" -p flux-signing.keystore -O flux.keystore --clobber \
+              --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && [ -s flux.keystore ]; then
+            echo "keystore: reused from release $tag"
+          else
+            keytool -genkeypair -keystore flux.keystore -alias flux \
+              -storepass "$keypass" -keypass "$keypass" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=FluxTunnel, O=FluxTunnel, C=CN"
+            if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release upload "$tag" flux.keystore --clobber --repo "$GITHUB_REPOSITORY"
+              echo "keystore: generated and stored on release $tag (future runs reuse it)"
+            else
+              echo "::warning::release $tag not found, using a throwaway keystore for this run"
+            fi
+          fi
+
+      - name: Repack and sign APKs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          keypass="fluxtunnel"
+          mkdir -p dist
+          for abi in arm64 armv7; do
+            work="work-$abi"
+            echo "::group::repack $abi"
+            java -jar apktool.jar d -s -f "upstream/$abi.apk" -o "$work" >/dev/null
+            sed -i 's|<string name="app_name">FlClash</string>|<string name="app_name">FluxTunnel</string>|' \
+              "$work/res/values/strings.xml"
+            if ! grep -q '<string name="app_name">FluxTunnel</string>' "$work/res/values/strings.xml"; then
+              echo "::error::app_name not replaced for $abi"
+              exit 1
+            fi
+            python3 - "$work/res/values/attrs.xml" <<'PY'
+          import sys, pathlib
+          p = pathlib.Path(sys.argv[1])
+          text = p.read_text(encoding='utf-8')
+          if 'name="srcCompat"' not in text:
+              text = text.replace('</resources>', '    <attr name="srcCompat" format="reference" />\n</resources>')
+              p.write_text(text, encoding='utf-8')
+          PY
+            java -jar apktool.jar b "$work" -o "unsigned-$abi.apk" >/dev/null
+            rm -rf "signed-$abi"
+            java -jar uber-apk-signer.jar --apks "unsigned-$abi.apk" --out "signed-$abi" \
+              --ks flux.keystore --ksAlias flux --ksPass "$keypass" --ksKeyPass "$keypass" >/dev/null
+            cp "$(ls signed-$abi/*.apk)" "dist/FluxTunnel-${VERSION}-android-${abi}.apk"
+            echo "::endgroup::"
+          done
+          ls -lh dist
+
+      - name: Verify APKs
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd dist
+          count=$(ls -1 *.apk | wc -l)
+          if [ "$count" -ne 2 ]; then
+            echo "::error::expected 2 APKs, found $count"
+            exit 1
+          fi
+          for abi in arm64 armv7; do
+            f="FluxTunnel-${VERSION}-android-${abi}.apk"
+            if [ ! -f "$f" ]; then
+              echo "::error::$f missing"
+              exit 1
+            fi
+            size=$(stat -c%s "$f")
+            if [ "$size" -lt 5000000 ]; then
+              echo "::error::$f is only ${size} bytes"
+              exit 1
+            fi
+            java -jar uber-apk-signer.jar --apks "$f" -y >/dev/null
+            echo "$f: ${size} bytes, signature verified"
+          done
+          sha256sum *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluxtunnel-android
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+            FLCLASH_VERSION.txt
+          if-no-files-found: error
+
+      - name: Attach APKs to release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="v${{ steps.version.outputs.version }}"
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
+              --title "FluxTunnel ${{ steps.version.outputs.version }} — Windows + Android" \
+              --notes "见 Windows 任务生成的发布说明。"
+          fi
+          gh release upload "$tag" dist/*.apk dist/SHA256SUMS.txt FLCLASH_VERSION.txt \
+            --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
+            --title "FluxTunnel ${{ steps.version.outputs.version }} — Windows + Android"
