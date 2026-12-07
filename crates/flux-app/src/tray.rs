@@ -27,7 +27,7 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
             "quit" => {
                 let state = app.state::<crate::state::AppState>();
                 let backup = state.paths.data_dir.join("proxy_backup.txt");
-                let _ = crate::sysproxy::set_system_proxy(false, 0, &backup);
+                let _ = crate::sysproxy::set_system_proxy(false, 0, &backup, "");
                 app.exit(0);
             }
             _ => {}

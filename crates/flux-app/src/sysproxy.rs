@@ -109,10 +109,16 @@ pub fn set_system_proxy(
     enable: bool,
     port: u16,
     backup: &std::path::Path,
+    bypass: &str,
 ) -> Result<(), String> {
     if enable {
         save_backup(backup, port)?;
-        apply_proxy(true, &format!("127.0.0.1:{port}"), DEFAULT_OVERRIDE)?;
+        let override_list = if bypass.trim().is_empty() {
+            DEFAULT_OVERRIDE
+        } else {
+            bypass.trim()
+        };
+        apply_proxy(true, &format!("127.0.0.1:{port}"), override_list)?;
     } else {
         restore_backup(backup)?;
     }
@@ -134,14 +140,14 @@ fn port_is_listening(port: u16) -> bool {
 /// backup, a matching port is only treated as ours when nothing is listening on
 /// it - otherwise it is another client of the user's (v2rayN also uses 10808).
 #[cfg(windows)]
-pub fn reconcile(backup: &std::path::Path, port: u16, expected_on: bool) {
+pub fn reconcile(backup: &std::path::Path, port: u16, expected_on: bool, bypass: &str) {
     let Some((enable, server, _)) = read_current() else {
         return;
     };
     let ours = server.trim() == format!("127.0.0.1:{port}");
     if expected_on {
         if enable != 1 || !ours {
-            let _ = set_system_proxy(true, port, backup);
+            let _ = set_system_proxy(true, port, backup, bypass);
         }
     } else if backup.is_file() {
         // Only undo a change we made ourselves; the backup proves ownership.
@@ -158,12 +164,13 @@ pub fn set_system_proxy(
     _enable: bool,
     _port: u16,
     _backup: &std::path::Path,
+    _bypass: &str,
 ) -> Result<(), String> {
     Err("当前平台暂不支持自动设置系统代理，请手动把系统代理指向 127.0.0.1:10808".to_string())
 }
 
 #[cfg(not(windows))]
-pub fn reconcile(_backup: &std::path::Path, _port: u16, _expected_on: bool) {}
+pub fn reconcile(_backup: &std::path::Path, _port: u16, _expected_on: bool, _bypass: &str) {}
 
 #[cfg(windows)]
 pub fn set_autostart(enable: bool) -> Result<(), String> {

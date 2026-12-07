@@ -181,6 +181,44 @@ pub struct Settings {
     pub language: String,
     pub subscription_interval_hours: u32,
     pub silent_start: bool,
+
+    // ---- Multi-core (v2rayN style "Core 类型设置") ----
+    /// Run the Xray sidecar so protocols it dials better can be routed to it.
+    pub xray_enabled: bool,
+    /// Explicit xray.exe path; empty means auto-detect next to the main engine.
+    pub xray_path: String,
+    /// Local socks port of the sidecar; 0 means "mixed_port + 1".
+    pub xray_port: u16,
+    /// protocol name -> `auto` | `mihomo` | `xray`.
+    pub core_map: std::collections::BTreeMap<String, String>,
+
+    // ---- DNS (v2rayN style "DNS 基础设置") ----
+    /// Resolver used for domains that go out directly.
+    pub dns_direct: String,
+    /// Resolver used for proxied domains (DoH/DoT accepted).
+    pub dns_remote: String,
+    /// Plain-IP resolver used to look up the DoH/DoT hostnames above.
+    pub dns_bootstrap: String,
+    /// `domain ip1 ip2` lines, one per line.
+    pub dns_hosts: Vec<String>,
+    /// Answer no AAAA records; keeps IPv4-only nodes from timing out on IPv6.
+    pub block_aaaa: bool,
+
+    // ---- System proxy (v2rayN style "系统代理设置") ----
+    /// ProxyOverride list; empty means the built-in local ranges.
+    pub proxy_bypass: String,
+
+    // ---- Smart selection ----
+    /// `latency` picks the smallest delay, `speed` downloads through the
+    /// fastest candidates and picks the highest throughput.
+    pub smart_select: String,
+    /// File used to measure download throughput for `smart_select = speed`.
+    pub speed_test_url: String,
+
+    // ---- Outbound pre-resolution ----
+    /// Resolve proxy server hostnames into `dns.hosts` before the engine
+    /// starts, so dialing a node never waits for a DNS round trip.
+    pub outbound_presolve: bool,
 }
 
 impl Default for Settings {
@@ -210,7 +248,61 @@ impl Default for Settings {
             language: "zh".to_string(),
             subscription_interval_hours: 6,
             silent_start: false,
+            xray_enabled: false,
+            xray_path: String::new(),
+            xray_port: 0,
+            core_map: std::collections::BTreeMap::new(),
+            dns_direct: "223.5.5.5".to_string(),
+            dns_remote: String::new(),
+            dns_bootstrap: "119.29.29.29".to_string(),
+            dns_hosts: Vec::new(),
+            block_aaaa: true,
+            proxy_bypass: String::new(),
+            smart_select: "latency".to_string(),
+            speed_test_url: "https://cachefly.cachefly.net/10mb.test".to_string(),
+            outbound_presolve: false,
         }
     }
+}
+
+impl Settings {
+    /// Local socks port the Xray sidecar listens on.
+    pub fn xray_socks_port(&self) -> u16 {
+        if self.xray_port == 0 {
+            self.mixed_port.saturating_add(1)
+        } else {
+            self.xray_port
+        }
+    }
+
+    /// Which core should dial this protocol, given the user's per-protocol map.
+    /// `auto` keeps everything on mihomo (it covers every protocol below) and
+    /// only falls back to Xray when mihomo cannot build the proxy at all.
+    pub fn core_for(&self, protocol: &str, mihomo_capable: bool) -> CoreKind {
+        let chosen = self
+            .core_map
+            .get(protocol)
+            .map(|value| value.as_str())
+            .unwrap_or("auto");
+        match chosen {
+            "xray" if self.xray_enabled && crate::xray_protocol::supported(protocol) => CoreKind::Xray,
+            "mihomo" => CoreKind::Mihomo,
+            _ => {
+                if mihomo_capable {
+                    CoreKind::Mihomo
+                } else if self.xray_enabled && crate::xray_protocol::supported(protocol) {
+                    CoreKind::Xray
+                } else {
+                    CoreKind::Mihomo
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreKind {
+    Mihomo,
+    Xray,
 }
 

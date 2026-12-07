@@ -20,8 +20,10 @@ pub mod merge;
 pub mod model;
 pub mod parser;
 pub mod util;
+pub mod xray_protocol;
 
 pub use clash::{build_engine_config, EngineOptions};
 pub use merge::{merge_subscription_nodes, MergeReport};
-pub use model::{Node, Protocol, Settings, Subscription};
+pub use model::{CoreKind, Node, Protocol, Settings, Subscription};
 pub use parser::{parse_subscription, ParseOutcome};
+pub use xray_protocol::{build_single_config, build_test_config, outbound_from_node};

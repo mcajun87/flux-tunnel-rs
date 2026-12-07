@@ -1,8 +1,10 @@
 use crate::state::{now_ts, AppState};
-use flux_core::clash::{build_engine_config, EngineOptions, PROXY_GROUP};
+use crate::xray;
+use flux_core::clash::{build_engine_config, EngineOptions, XrayUpstream, PROXY_GROUP};
+use flux_core::CoreKind;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -48,6 +50,8 @@ pub struct EngineManager {
     pub version: Option<String>,
     pub engine_name: Option<String>,
     pub pid: Option<u32>,
+    pub xray: xray::XrayRuntime,
+    pub xray_ports: (u16, u16),
 }
 
 impl EngineManager {
@@ -66,6 +70,8 @@ impl EngineManager {
             version: None,
             engine_name: None,
             pid: None,
+            xray: xray::XrayRuntime::default(),
+            xray_ports: (0, 0),
         }
     }
 
@@ -236,6 +242,38 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
         }
     }
 
+    // Which nodes the sidecar owns. `auto` keeps everything on mihomo unless it
+    // cannot build the proxy, so enabling Xray never changes existing behaviour
+    // by itself.
+    let mut xray_ids: HashSet<u64> = HashSet::new();
+    let mut socks_port = 0u16;
+    let mut http_port = 0u16;
+    if settings.xray_enabled {
+        socks_port = find_free_port(settings.xray_socks_port());
+        http_port = find_free_port(socks_port.saturating_add(1));
+        for node in &ordered {
+            let mihomo_capable = node.clash.is_some() && node.protocol.engine_supported();
+            let xray_capable = node.clash.is_some() && flux_core::xray_protocol::supported(node.protocol.as_str());
+            if !xray_capable {
+                continue;
+            }
+            if settings.core_for(node.protocol.as_str(), mihomo_capable) == CoreKind::Xray {
+                xray_ids.insert(node.id);
+            }
+        }
+    }
+    if !xray_ids.is_empty() {
+        state.push_log(
+            &app,
+            "info",
+            format!(
+                "{} 个节点交由 Xray 内核承载（本地 socks {}），其余走 mihomo",
+                xray_ids.len(),
+                socks_port
+            ),
+        );
+    }
+
     let options = EngineOptions {
         mixed_port: settings.mixed_port,
         controller_port: settings.controller_port,
@@ -248,6 +286,38 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
         dns_servers: settings.dns_servers.clone(),
         custom_rules: settings.custom_rules.clone(),
         max_nodes: settings.max_engine_nodes,
+        dns_hosts: {
+            // Pre-resolved proxy servers come first so a user entry for the
+            // same domain still wins (it is written into the map last).
+            let mut hosts = if settings.outbound_presolve {
+                let resolved = presolve_hosts(&ordered, Duration::from_secs(3)).await;
+                if !resolved.is_empty() {
+                    state.push_log(
+                        &app,
+                        "info",
+                        format!("出站预解析：{} 个节点域名已写入 dns.hosts", resolved.len()),
+                    );
+                }
+                resolved
+            } else {
+                Vec::new()
+            };
+            hosts.extend(settings.dns_hosts.iter().cloned());
+            hosts
+        },
+        dns_direct: settings.dns_direct.clone(),
+        dns_remote: settings.dns_remote.clone(),
+        dns_bootstrap: settings.dns_bootstrap.clone(),
+        block_aaaa: settings.block_aaaa,
+        xray: if xray_ids.is_empty() {
+            None
+        } else {
+            Some(XrayUpstream {
+                tag: xray::XRAY_TAG.to_string(),
+                socks_port,
+                node_ids: xray_ids.clone(),
+            })
+        },
     };
 
     state.push_log(&app, "info", "正在生成引擎配置…");
@@ -324,6 +394,7 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
             .or_else(|| Some("mihomo".to_string()));
         engine.version = None;
         engine.pid = pid;
+        engine.xray_ports = (socks_port, http_port);
         state
             .engine_pid
             .store(pid.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
@@ -348,7 +419,8 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure_geoip(engine_path: &std::path::Path, runtime: &std::path::Path, app: &AppHandle) {    let target = runtime.join("Country.mmdb");
+fn ensure_geoip(engine_path: &std::path::Path, runtime: &std::path::Path, app: &AppHandle) {
+    let target = runtime.join("Country.mmdb");
     if target.is_file() {
         return;
     }
@@ -387,7 +459,8 @@ fn find_free_port(preferred: u16) -> u16 {
     preferred
 }
 
-fn spawn_log_reader<R>(app: AppHandle, reader: R)where
+fn spawn_log_reader<R>(app: AppHandle, reader: R)
+where
     R: AsyncRead + Unpin + Send + 'static,
 {
     tauri::async_runtime::spawn(async move {
@@ -479,9 +552,16 @@ async fn wait_until_ready(app: AppHandle) {
                 }
                 if system_proxy {
                     let backup = state.paths.data_dir.join("proxy_backup.txt");
-                    if let Err(error) =
-                        crate::sysproxy::set_system_proxy(true, mixed_port, &backup)
-                    {
+                    let bypass = {
+                        let store = state.store.read().await;
+                        store.settings.proxy_bypass.clone()
+                    };
+                    if let Err(error) = crate::sysproxy::set_system_proxy(
+                        true,
+                        mixed_port,
+                        &backup,
+                        &bypass,
+                    ) {
                         state.push_log(&app, "warn", format!("恢复系统代理失败: {error}"));
                     }
                 }
@@ -498,6 +578,7 @@ fn clear_pid_file(state: &AppState) {
 
 async fn fail_engine(app: &AppHandle, reason: &str) {
     let state = app.state::<AppState>();
+    xray::stop(app).await;
     {
         let mut engine = state.engine.lock().await;
         if let Some(mut child) = engine.child.take() {
@@ -527,6 +608,7 @@ pub async fn stop_engine(app: &AppHandle) -> Result<(), String> {
         let _ = child.start_kill();
         let _ = tokio::time::timeout(Duration::from_secs(4), child.wait()).await;
     }
+    xray::stop(app).await;
     {
         let mut engine = state.engine.lock().await;
         engine.status = EngineStatus::Stopped;
@@ -548,7 +630,7 @@ pub async fn stop_engine(app: &AppHandle) -> Result<(), String> {
     };
     if was_proxy {
         let backup = state.paths.data_dir.join("proxy_backup.txt");
-        let _ = crate::sysproxy::set_system_proxy(false, 0, &backup);
+        let _ = crate::sysproxy::set_system_proxy(false, 0, &backup, "");
         let _ = state.persist_store().await;
     }
     state.push_log(&app, "info", "引擎已停止");
@@ -564,19 +646,31 @@ pub async fn restart_engine(app: &AppHandle) -> Result<(), String> {
 
 pub async fn select_node(app: &AppHandle, id: u64) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let (name, controller_port, secret, status) = {
+    let (name, controller_port, secret, status, xray_ports) = {
         let engine = state.engine.lock().await;
         (
             engine.names.get(&id).cloned(),
             engine.controller_port,
             engine.secret.clone(),
             engine.status,
+            engine.xray_ports,
         )
     };
     if status != EngineStatus::Running {
         return Err("引擎尚未运行".to_string());
     }
     let name = name.ok_or_else(|| "该节点未加载到引擎（可能协议不受支持）".to_string())?;
+    if name == xray::XRAY_TAG {
+        let node = {
+            let store = state.store.read().await;
+            store.nodes.iter().find(|node| node.id == id).cloned()
+        };
+        let node = node.ok_or_else(|| "节点不存在".to_string())?;
+        if xray_ports.0 == 0 {
+            return Err("Xray 端口未初始化，请重启引擎".to_string());
+        }
+        xray::ensure_node(app, node, xray_ports.0, xray_ports.1).await?;
+    }
     let url = format!(
         "http://127.0.0.1:{controller_port}/proxies/{}",
         PROXY_GROUP
@@ -714,6 +808,7 @@ pub fn spawn_watchdog(app: AppHandle) {
             };
             let Some(code) = exit else { continue };
 
+            xray::stop(&app).await;
             let was_proxy = {
                 let mut store = state.store.write().await;
                 let was = store.settings.system_proxy;
@@ -722,7 +817,7 @@ pub fn spawn_watchdog(app: AppHandle) {
             };
             if was_proxy {
                 let backup = state.paths.data_dir.join("proxy_backup.txt");
-                let _ = crate::sysproxy::set_system_proxy(false, 0, &backup);
+                let _ = crate::sysproxy::set_system_proxy(false, 0, &backup, "");
             }
             {
                 let mut engine = state.engine.lock().await;
@@ -815,4 +910,61 @@ pub async fn engine_info(app: &AppHandle) -> EngineInfo {
     let state = app.state::<AppState>();
     let engine = state.engine.lock().await;
     engine.info()
+}
+
+/// Best-effort resolution of proxy server hostnames before the engine starts.
+///
+/// Only a bounded slice is attempted (the most responsive nodes first, budgeted
+/// in wall-clock time) because a subscription can contain thousands of distinct
+/// hosts and blocking startup on all of them would cost minutes.
+async fn presolve_hosts(nodes: &[flux_core::model::Node], budget: Duration) -> Vec<String> {
+    let mut candidates: Vec<&flux_core::model::Node> = nodes
+        .iter()
+        .filter(|node| node.supported() && !node.server.is_empty())
+        .filter(|node| node.server.parse::<std::net::IpAddr>().is_err())
+        .collect();
+    candidates.sort_by_key(|node| node.latency_ms.unwrap_or(u32::MAX));
+
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut domains: Vec<&str> = Vec::new();
+    for node in candidates {
+        if domains.len() >= 200 {
+            break;
+        }
+        if seen.insert(node.server.as_str()) {
+            domains.push(node.server.as_str());
+        }
+    }
+
+    let started = std::time::Instant::now();
+    let mut resolved: Vec<String> = Vec::new();
+    for chunk in domains.chunks(32) {
+        if started.elapsed() >= budget {
+            break;
+        }
+        let mut tasks = Vec::new();
+        for domain in chunk {
+            let domain = domain.to_string();
+            tasks.push(tokio::spawn(async move {
+                let ip = {
+                    let lookup = tokio::time::timeout(
+                        Duration::from_millis(1200),
+                        tokio::net::lookup_host((domain.as_str(), 443u16)),
+                    )
+                    .await;
+                    match lookup {
+                        Ok(Ok(mut addrs)) => addrs.next().map(|addr| addr.ip().to_string()),
+                        _ => None,
+                    }
+                };
+                ip.map(|ip| (domain, ip))
+            }));
+        }
+        for task in tasks {
+            if let Ok(Some((domain, ip))) = task.await {
+                resolved.push(format!("{domain} {ip}"));
+            }
+        }
+    }
+    resolved
 }

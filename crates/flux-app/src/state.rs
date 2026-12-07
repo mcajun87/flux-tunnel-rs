@@ -239,6 +239,7 @@ pub struct AppState {
     pub last_test_batch: StdMutex<HashSet<u64>>,
     pub close_to_tray: std::sync::atomic::AtomicBool,
     pub engine_pid: std::sync::atomic::AtomicU32,
+    pub xray_pid: std::sync::atomic::AtomicU32,
 }
 
 impl AppState {
@@ -261,6 +262,7 @@ impl AppState {
             last_test_batch: StdMutex::new(HashSet::new()),
             close_to_tray: std::sync::atomic::AtomicBool::new(close_to_tray),
             engine_pid: std::sync::atomic::AtomicU32::new(0),
+            xray_pid: std::sync::atomic::AtomicU32::new(0),
         }
     }
 

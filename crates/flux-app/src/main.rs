@@ -6,6 +6,7 @@ mod state;
 mod subscription;
 mod sysproxy;
 mod tray;
+mod xray;
 
 use std::time::Duration;
 use tauri::Manager;
@@ -125,7 +126,7 @@ fn main() {
                     let _ = window.hide();
                 } else {
                     let backup = state.paths.data_dir.join("proxy_backup.txt");
-                    let _ = sysproxy::set_system_proxy(false, 0, &backup);
+                    let _ = sysproxy::set_system_proxy(false, 0, &backup, "");
                     app.exit(0);
                 }
             }
@@ -156,6 +157,7 @@ fn main() {
             commands::get_logs,
             commands::clear_logs,
             commands::open_data_dir,
+            commands::xray_info,
             commands::export_config,
             commands::quit_app,
         ])
@@ -168,12 +170,21 @@ fn main() {
             let pid = state
                 .engine_pid
                 .load(std::sync::atomic::Ordering::Relaxed);
-            if pid > 0 {
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
+            let xray_pid = state
+                .xray_pid
+                .load(std::sync::atomic::Ordering::Relaxed);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                if pid > 0 {
                     let _ = std::process::Command::new("taskkill")
                         .args(["/PID", &pid.to_string(), "/T", "/F"])
+                        .creation_flags(0x0800_0000)
+                        .output();
+                }
+                if xray_pid > 0 {
+                    let _ = std::process::Command::new("taskkill")
+                        .args(["/PID", &xray_pid.to_string(), "/T", "/F"])
                         .creation_flags(0x0800_0000)
                         .output();
                 }

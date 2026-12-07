@@ -1,7 +1,7 @@
 use crate::engine::{self, EngineInfo};
 use crate::state::{AppState, LogLine, StoreStats};
 use crate::subscription::{self, RefreshReport};
-use flux_core::{build_engine_config, EngineOptions, Node, Settings, Subscription};
+use flux_core::{build_engine_config, CoreKind, EngineOptions, Node, Settings, Subscription};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::cmp::Ordering;
@@ -428,13 +428,48 @@ pub async fn test_delays(
         format!("开始测速：{total} 个节点，并发 {concurrency}，测速地址 {test_url}"),
     );
 
+    // Split by core: mihomo answers `/proxies/<name>/delay`, Xray nodes cannot
+    // (they are not proxies in mihomo's config at all) and run through a
+    // throwaway Xray process instead.
+    let (mihomo_ids, xray_nodes) = {
+        let store = state.store.read().await;
+        let mut mihomo = Vec::new();
+        let mut xray = Vec::new();
+        for id in &ids {
+            let Some(node) = store.nodes.iter().find(|node| node.id == *id) else {
+                continue;
+            };
+            let mihomo_capable = node.clash.is_some() && node.protocol.engine_supported();
+            let xray_capable = store.settings.xray_enabled
+                && node.clash.is_some()
+                && flux_core::xray_protocol::supported(node.protocol.as_str());
+            let core = if xray_capable {
+                store.settings.core_for(node.protocol.as_str(), mihomo_capable)
+            } else {
+                CoreKind::Mihomo
+            };
+            match core {
+                CoreKind::Xray => xray.push(node.clone()),
+                CoreKind::Mihomo => mihomo.push(*id),
+            }
+        }
+        (mihomo, xray)
+    };
+    if !xray_nodes.is_empty() {
+        state.push_log(
+            &app,
+            "info",
+            format!("其中 {} 个节点由 Xray 内核测速", xray_nodes.len()),
+        );
+    }
+
     let semaphore = Arc::new(Semaphore::new(concurrency));
     let ok_count = Arc::new(AtomicUsize::new(0));
     let fail_count = Arc::new(AtomicUsize::new(0));
 
     tauri::async_runtime::spawn(async move {
         let mut handles = Vec::new();
-        for id in ids {
+        for id in mihomo_ids {
             if app
                 .state::<AppState>()
                 .cancel_tests
@@ -459,45 +494,21 @@ pub async fn test_delays(
                     return;
                 }
                 let result = engine::proxy_delay(&app, id, &test_url, timeout_ms).await;
-                match &result {
-                    Ok(_) => {
-                        ok_count.fetch_add(1, AtomicOrdering::SeqCst);
-                    }
-                    Err(error) => {
-                        let failed = fail_count.fetch_add(1, AtomicOrdering::SeqCst);
-                        if failed < 3 {
-                            let state = app.state::<AppState>();
-                            state.push_log(
-                                &app,
-                                "warn",
-                                format!("测速失败节点 {id}: {error}"),
-                            );
-                        }
-                    }
-                }
-                let latency = result.as_ref().ok().copied();
-                let state = app.state::<AppState>();
-                {
-                    let mut store = state.store.write().await;
-                    if let Some(node) = store.nodes.iter_mut().find(|node| node.id == id) {
-                        node.latency_ms = latency;
-                    }
-                    store.tested_ids.insert(id);
-                }
-                let _ = app.emit(
-                    "delay",
-                    json!({
-                        "id": id,
-                        "latency": result.as_ref().ok(),
-                        "ok": result.is_ok(),
-                        "error": result.err(),
-                    }),
-                );
+                record_delay(&app, id, result, &ok_count, &fail_count).await;
             }));
         }
         for handle in handles {
             let _ = handle.await;
         }
+
+        if !xray_nodes.is_empty() {
+            let results =
+                crate::xray::test_batch(&app, xray_nodes, &test_url, timeout_ms, concurrency).await;
+            for (id, result) in results {
+                record_delay(&app, id, result, &ok_count, &fail_count).await;
+            }
+        }
+
         let state = app.state::<AppState>();
         state.testing.store(false, AtomicOrdering::SeqCst);
         let ok = ok_count.load(AtomicOrdering::SeqCst);
@@ -517,6 +528,46 @@ pub async fn test_delays(
     Ok(total)
 }
 
+/// Store one node's latency and notify the UI, shared by both test paths.
+async fn record_delay(
+    app: &AppHandle,
+    id: u64,
+    result: Result<u32, String>,
+    ok_count: &Arc<AtomicUsize>,
+    fail_count: &Arc<AtomicUsize>,
+) {
+    match &result {
+        Ok(_) => {
+            ok_count.fetch_add(1, AtomicOrdering::SeqCst);
+        }
+        Err(error) => {
+            let failed = fail_count.fetch_add(1, AtomicOrdering::SeqCst);
+            if failed < 3 {
+                let state = app.state::<AppState>();
+                state.push_log(app, "warn", format!("测速失败节点 {id}: {error}"));
+            }
+        }
+    }
+    let latency = result.as_ref().ok().copied();
+    {
+        let state = app.state::<AppState>();
+        let mut store = state.store.write().await;
+        if let Some(node) = store.nodes.iter_mut().find(|node| node.id == id) {
+            node.latency_ms = latency;
+        }
+        store.tested_ids.insert(id);
+    }
+    let _ = app.emit(
+        "delay",
+        json!({
+            "id": id,
+            "latency": result.as_ref().ok(),
+            "ok": result.is_ok(),
+            "error": result.err(),
+        }),
+    );
+}
+
 #[tauri::command]
 pub async fn cancel_tests(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     state.cancel_tests.store(true, AtomicOrdering::SeqCst);
@@ -529,12 +580,22 @@ pub async fn auto_select_fastest(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Option<u64>, String> {
-    let best = {
-        let batch = state
-            .last_test_batch
-            .lock()
-            .map(|batch| batch.clone())
-            .unwrap_or_default();
+    let (smart_select, mixed_port, speed_url) = {
+        let store = state.store.read().await;
+        (
+            store.settings.smart_select.clone(),
+            store.settings.mixed_port,
+            store.settings.speed_test_url.clone(),
+        )
+    };
+    let batch = state
+        .last_test_batch
+        .lock()
+        .map(|batch| batch.clone())
+        .unwrap_or_default();
+    // Latency ranking always comes first: it is the cheap filter that tells us
+    // which handful of nodes deserves a throughput measurement.
+    let mut ranked: Vec<(u64, u32)> = {
         let store = state.store.read().await;
         store
             .nodes
@@ -543,17 +604,102 @@ pub async fn auto_select_fastest(
             // from earlier runs are stale and would pick an already-dead node.
             .filter(|node| batch.is_empty() || batch.contains(&node.id))
             .filter(|node| node.supported())
-            .filter_map(|node| node.latency_ms.filter(|latency| *latency > 0).map(|latency| (node.id, latency)))
-            .min_by_key(|(_, latency)| *latency)
-            .map(|(id, _)| id)
+            .filter_map(|node| {
+                node.latency_ms
+                    .filter(|latency| *latency > 0)
+                    .map(|latency| (node.id, latency))
+            })
+            .collect()
     };
-    if let Some(id) = best {
-        engine::select_node(&app, id).await?;
-        let _ = app.emit("selected", json!({ "id": id }));
-        Ok(Some(id))
-    } else {
-        Err("还没有可用测速结果，请先测速".to_string())
+    ranked.sort_by_key(|(_, latency)| *latency);
+    if ranked.is_empty() {
+        return Err("还没有可用测速结果，请先测速".to_string());
     }
+
+    let mut best = ranked[0].0;
+    if smart_select == "speed" && !speed_url.trim().is_empty() {
+        let candidates: Vec<u64> = ranked.iter().take(4).map(|(id, _)| *id).collect();
+        let mut winner: Option<(u64, u64)> = None;
+        for id in candidates {
+            match measure_speed(&app, id, mixed_port, speed_url.trim()).await {
+                Some(bps) => {
+                    {
+                        let mut store = state.store.write().await;
+                        if let Some(node) = store.nodes.iter_mut().find(|node| node.id == id) {
+                            node.speed_bps = Some(bps);
+                        }
+                    }
+                    let _ = app.emit(
+                        "speed",
+                        json!({ "id": id, "speed_bps": bps }),
+                    );
+                    state.push_log(
+                        &app,
+                        "info",
+                        format!("节点 {id} 下行 {:.2} MB/s", bps as f64 / 1_048_576.0),
+                    );
+                    if winner.map_or(true, |(_, speed)| bps > speed) {
+                        winner = Some((id, bps));
+                    }
+                }
+                None => {
+                    state.push_log(&app, "warn", format!("节点 {id} 下载测速失败"));
+                }
+            }
+        }
+        if let Some((id, speed)) = winner {
+            state.push_log(
+                &app,
+                "info",
+                format!(
+                    "按最快速度选中节点 {id}（{:.2} MB/s）",
+                    speed as f64 / 1_048_576.0
+                ),
+            );
+            best = id;
+        } else {
+            state.push_log(&app, "warn", "下载测速全部失败，退回最低延迟节点");
+        }
+    }
+
+    engine::select_node(&app, best).await?;
+    let _ = app.emit("selected", json!({ "id": best }));
+    Ok(Some(best))
+}
+
+/// Route the mixed port at one node and download for up to a few seconds,
+/// returning the measured throughput in bytes per second.
+async fn measure_speed(app: &AppHandle, id: u64, mixed_port: u16, url: &str) -> Option<u64> {
+    engine::select_node(app, id).await.ok()?;
+    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{mixed_port}")).ok()?;
+    let client = reqwest::Client::builder()
+        .proxy(proxy)
+        .timeout(std::time::Duration::from_secs(10))
+        .build()
+        .ok()?;
+    let started = std::time::Instant::now();
+    let mut response = client.get(url).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let mut total: u64 = 0;
+    let deadline = started + std::time::Duration::from_secs(6);
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                total += chunk.len() as u64;
+                if total >= 8 * 1024 * 1024 || std::time::Instant::now() >= deadline {
+                    break;
+                }
+            }
+            _ => break,
+        }
+    }
+    let seconds = started.elapsed().as_secs_f64();
+    if total < 32 * 1024 || seconds < 0.2 {
+        return None;
+    }
+    Some((total as f64 / seconds) as u64)
 }
 
 #[tauri::command]
@@ -713,6 +859,16 @@ pub async fn update_settings(
             || old.max_engine_nodes != next.max_engine_nodes
             || old.engine_path != next.engine_path
             || old.log_level != next.log_level
+            || old.xray_enabled != next.xray_enabled
+            || old.xray_path != next.xray_path
+            || old.xray_port != next.xray_port
+            || old.core_map != next.core_map
+            || old.dns_direct != next.dns_direct
+            || old.dns_remote != next.dns_remote
+            || old.dns_bootstrap != next.dns_bootstrap
+            || old.dns_hosts != next.dns_hosts
+            || old.block_aaaa != next.block_aaaa
+            || old.outbound_presolve != next.outbound_presolve
     };
 
     if next.auto_launch {
@@ -740,9 +896,12 @@ pub async fn set_system_proxy(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<(), String> {
-    let port = {
+    let (port, bypass) = {
         let store = state.store.read().await;
-        store.settings.mixed_port
+        (
+            store.settings.mixed_port,
+            store.settings.proxy_bypass.clone(),
+        )
     };
     if enabled {
         let info = engine::engine_info(&app).await;
@@ -751,7 +910,7 @@ pub async fn set_system_proxy(
         }
     }
     let backup = state.paths.data_dir.join("proxy_backup.txt");
-    crate::sysproxy::set_system_proxy(enabled, port, &backup)?;
+    crate::sysproxy::set_system_proxy(enabled, port, &backup, &bypass)?;
     {
         let mut store = state.store.write().await;
         store.settings.system_proxy = enabled;
@@ -823,6 +982,33 @@ pub async fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
     open_path(&path)
 }
 
+/// Diagnostics for the Xray sidecar: whether the binary can be found and what
+/// it is currently serving.
+#[tauri::command]
+pub async fn xray_info(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    let path = crate::xray::resolve_binary(&app);
+    let (running, node, socks_port) = {
+        let engine = state.engine.lock().await;
+        (
+            engine.xray.node_id.is_some(),
+            engine.xray.node_id,
+            engine.xray.socks_port,
+        )
+    };
+    let enabled = {
+        let store = state.store.read().await;
+        store.settings.xray_enabled
+    };
+    Ok(json!({
+        "available": path.is_some(),
+        "path": path.map(|path| path.display().to_string()).unwrap_or_default(),
+        "enabled": enabled,
+        "running": running,
+        "node": node,
+        "socks_port": socks_port,
+    }))
+}
+
 #[tauri::command]
 pub async fn export_config(state: State<'_, AppState>) -> Result<String, String> {
     let target = state.paths.data_dir.join("config-export.yaml");
@@ -842,6 +1028,14 @@ pub async fn export_config(state: State<'_, AppState>) -> Result<String, String>
         dns_servers: settings.dns_servers.clone(),
         custom_rules: settings.custom_rules.clone(),
         max_nodes: settings.max_engine_nodes,
+        dns_hosts: settings.dns_hosts.clone(),
+        dns_direct: settings.dns_direct.clone(),
+        dns_remote: settings.dns_remote.clone(),
+        dns_bootstrap: settings.dns_bootstrap.clone(),
+        block_aaaa: settings.block_aaaa,
+        // The exported file is meant for other clients: Xray nodes are exported
+        // as plain Clash proxies so the profile stays self-contained.
+        xray: None,
     };
     let (config, _) = tokio::task::spawn_blocking(move || build_engine_config(&nodes, &options))
         .await
@@ -857,7 +1051,7 @@ pub async fn export_config(state: State<'_, AppState>) -> Result<String, String>
 pub async fn quit_app(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
     let backup = state.paths.data_dir.join("proxy_backup.txt");
-    let _ = crate::sysproxy::set_system_proxy(false, 0, &backup);
+    let _ = crate::sysproxy::set_system_proxy(false, 0, &backup, "");
     app.exit(0);
     Ok(())
 }
@@ -891,12 +1085,16 @@ pub async fn bootstrap(app: AppHandle) {
     let state = app.state::<AppState>();
     let _ = state.persist().await;
     {
-        let (port, enabled) = {
+        let (port, enabled, bypass) = {
             let store = state.store.read().await;
-            (store.settings.mixed_port, store.settings.system_proxy)
+            (
+                store.settings.mixed_port,
+                store.settings.system_proxy,
+                store.settings.proxy_bypass.clone(),
+            )
         };
         let backup = state.paths.data_dir.join("proxy_backup.txt");
-        crate::sysproxy::reconcile(&backup, port, enabled);
+        crate::sysproxy::reconcile(&backup, port, enabled, &bypass);
     }
     let mut seeded = false;
     if let Ok(seed_path) = std::env::var("FLUX_SEED_FILE") {

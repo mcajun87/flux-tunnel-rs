@@ -344,6 +344,55 @@ function renderRules() {
   }
 }
 
+const CORE_PROTOCOLS = [
+  ["vless", "VLESS", true],
+  ["vmess", "VMess", true],
+  ["trojan", "Trojan", true],
+  ["ss", "Shadowsocks", true],
+  ["socks5", "Socks", true],
+  ["http", "HTTP", true],
+  ["hysteria2", "Hysteria2", false],
+  ["tuic", "TUIC", false],
+  ["wireguard", "WireGuard", false],
+];
+
+function renderCoreMap(settings) {
+  const box = $("#core-map");
+  if (!box) return;
+  const map = settings.core_map || {};
+  box.innerHTML = "";
+  for (const [key, label, xrayOk] of CORE_PROTOCOLS) {
+    const row = document.createElement("div");
+    row.className = "core-row";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const select = document.createElement("select");
+    select.className = "select";
+    select.dataset.protocol = key;
+    const options = [["auto", "自动"], ["mihomo", "mihomo"]];
+    if (xrayOk) options.push(["xray", "Xray"]);
+    for (const [value, text] of options) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      select.appendChild(option);
+    }
+    select.value = xrayOk ? map[key] || "auto" : map[key] === "xray" ? "auto" : map[key] || "auto";
+    select.addEventListener("change", markSettingsDirty);
+    row.append(name, select);
+    box.appendChild(row);
+  }
+}
+
+function collectCoreMap() {
+  const map = {};
+  $$("#core-map select").forEach((select) => {
+    const value = select.value;
+    if (value && value !== "auto") map[select.dataset.protocol] = value;
+  });
+  return map;
+}
+
 function renderSettings() {
   if (!app.state || app.settingsDirty) return;
   const s = app.state.settings;
@@ -352,8 +401,10 @@ function renderSettings() {
   $("#set-log-level").value = s.log_level;
   $("#set-allow-lan").checked = !!s.allow_lan;
   $("#set-ipv6").checked = !!s.ipv6;
-  $("#set-dns").value = (s.dns_servers || []).join(", ");
   $("#set-engine-path").value = s.engine_path || "";
+  $("#set-xray-enabled").checked = !!s.xray_enabled;
+  $("#set-xray-path").value = s.xray_path || "";
+  $("#set-xray-port").value = s.xray_port || 0;
   $("#set-test-url").value = s.test_url;
   $("#set-test-timeout").value = s.test_timeout_ms;
   $("#set-test-concurrency").value = s.test_concurrency;
@@ -364,6 +415,16 @@ function renderSettings() {
   $("#set-auto-launch").checked = !!s.auto_launch;
   $("#set-close-tray").checked = s.close_to_tray !== false;
   $("#set-sub-interval").value = s.subscription_interval_hours || 6;
+  $("#set-dns-direct").value = s.dns_direct || "";
+  $("#set-dns-remote").value = s.dns_remote || "";
+  $("#set-dns-bootstrap").value = s.dns_bootstrap || "";
+  $("#set-block-aaaa").checked = s.block_aaaa !== false;
+  $("#set-outbound-presolve").checked = !!s.outbound_presolve;
+  $("#set-smart-select").value = s.smart_select || "latency";
+  $("#set-speed-url").value = s.speed_test_url || "";
+  $("#set-dns-hosts").value = (s.dns_hosts || []).join("\n");
+  $("#set-proxy-bypass").value = s.proxy_bypass || "";
+  renderCoreMap(s);
   $("#settings-hint").textContent = "修改后点击保存。";
 }
 
@@ -377,6 +438,27 @@ function renderAbout() {
     ? `${engineName} ${state.engine.version}`
     : `${engineName}（未连接）`;
   $("#about-data").textContent = state.data_dir || "--";
+  refreshXrayInfo().catch(() => {});
+}
+
+async function refreshXrayInfo() {
+  const target = $("#about-xray");
+  if (!target || !invoke) return;
+  try {
+    const info = await invoke("xray_info");
+    if (!info.enabled) {
+      target.textContent = "未启用";
+    } else if (!info.available) {
+      target.textContent = "已启用，但未找到 xray.exe";
+    } else if (info.running) {
+      target.textContent = `运行中（socks ${info.socks_port}）`;
+    } else {
+      target.textContent = `已启用（${info.path.split(/[\\/]/).pop()}）`;
+    }
+    target.title = info.path || "";
+  } catch (error) {
+    target.textContent = "--";
+  }
 }
 
 function applyTheme(theme) {
@@ -1012,7 +1094,7 @@ function markSettingsDirty() {
 
 function bindSettings() {
   $$(
-    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-dns,#set-engine-path,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-close-tray,#set-sub-interval"
+    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-dns-hosts,#set-proxy-bypass,#set-outbound-presolve,#set-smart-select,#set-speed-url"
   ).forEach((element) => {
     element.addEventListener("input", markSettingsDirty);
     element.addEventListener("change", markSettingsDirty);
@@ -1028,11 +1110,24 @@ function bindSettings() {
       log_level: $("#set-log-level").value,
       allow_lan: $("#set-allow-lan").checked,
       ipv6: $("#set-ipv6").checked,
-      dns_servers: $("#set-dns")
-        .value.split(",")
+      engine_path: $("#set-engine-path").value.trim(),
+      xray_enabled: $("#set-xray-enabled").checked,
+      xray_path: $("#set-xray-path").value.trim(),
+      xray_port: Math.max(0, Number($("#set-xray-port").value) || 0),
+      core_map: collectCoreMap(),
+      dns_direct: $("#set-dns-direct").value.trim(),
+      dns_remote: $("#set-dns-remote").value.trim(),
+      dns_bootstrap: $("#set-dns-bootstrap").value.trim(),
+      dns_servers: [$("#set-dns-direct").value.trim()].filter(Boolean),
+      dns_hosts: $("#set-dns-hosts")
+        .value.split("\n")
         .map((item) => item.trim())
         .filter(Boolean),
-      engine_path: $("#set-engine-path").value.trim(),
+      block_aaaa: $("#set-block-aaaa").checked,
+      outbound_presolve: $("#set-outbound-presolve").checked,
+      smart_select: $("#set-smart-select").value,
+      speed_test_url: $("#set-speed-url").value.trim(),
+      proxy_bypass: $("#set-proxy-bypass").value.trim(),
       test_url: $("#set-test-url").value.trim(),
       test_timeout_ms: Number($("#set-test-timeout").value) || 5000,
       test_concurrency: Number($("#set-test-concurrency").value) || 16,
@@ -1221,6 +1316,18 @@ async function setupEvents() {
     }
     if (app.selected?.id === payload.id) {
       app.selected.latency_ms = payload.ok ? payload.latency : null;
+      renderHome();
+    }
+    if (app.page === "proxies") app.nodeList.queueRender();
+  });
+
+  await listen("speed", (event) => {
+    const payload = event.payload || {};
+    for (const node of app.nodeList.cache.values()) {
+      if (node.id === payload.id) node.speed_bps = payload.speed_bps;
+    }
+    if (app.selected?.id === payload.id) {
+      app.selected.speed_bps = payload.speed_bps;
       renderHome();
     }
     if (app.page === "proxies") app.nodeList.queueRender();

@@ -325,14 +325,56 @@
                 </div>
                 <div class="form-row"><label>允许局域网连接</label><input type="checkbox" id="set-allow-lan" class="checkbox" /></div>
                 <div class="form-row"><label>启用 IPv6</label><input type="checkbox" id="set-ipv6" class="checkbox" /></div>
-                <div class="form-row"><label>DNS 服务器</label><input class="input" id="set-dns" placeholder="223.5.5.5, 119.29.29.29" /></div>
                 <div class="form-row"><label>引擎路径</label><input class="input" id="set-engine-path" placeholder="留空自动查找 resources/engine/mihomo.exe" /></div>
-                <div class="form-hint">端口、TUN、DNS、规则或引擎路径变更后需要重启引擎。</div>
+                <div class="form-row"><label>启用 Xray 兜底内核</label><input type="checkbox" id="set-xray-enabled" class="checkbox" /></div>
+                <div class="form-row"><label>Xray 路径</label><input class="input" id="set-xray-path" placeholder="留空自动查找内核目录下的 xray.exe" /></div>
+                <div class="form-row"><label>Xray socks 端口</label><input class="input" id="set-xray-port" type="number" min="0" max="65535" placeholder="0 表示混合端口 + 1" /></div>
+                <div class="form-hint">端口、TUN、DNS、规则、内核分配或引擎路径变更后需要重启引擎。</div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">内核分配（Core 类型）</div>
+                <div class="core-map" id="core-map"></div>
+                <div class="form-hint">
+                  参考 v2rayN：按协议选择由哪个内核承载。自动 = 默认 mihomo，mihomo 无法构建时才用 Xray。
+                  Xray 不支持 Hysteria2 / TUIC / WireGuard，这三项固定走 mihomo。
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">DNS</div>
+                <div class="form-row"><label>直连 DNS</label><input class="input" id="set-dns-direct" placeholder="223.5.5.5" /></div>
+                <div class="form-row"><label>远程 DNS（可选）</label><input class="input" id="set-dns-remote" placeholder="https://dns.cloudflare.com/dns-query" /></div>
+                <div class="form-row"><label>Bootstrap DNS</label><input class="input" id="set-dns-bootstrap" placeholder="119.29.29.29" /></div>
+                <div class="form-row"><label>阻止 AAAA 查询</label><input type="checkbox" id="set-block-aaaa" class="checkbox" /></div>
+                <div class="form-row"><label>出站预解析</label><input type="checkbox" id="set-outbound-presolve" class="checkbox" /></div>
+                <div class="form-row vertical">
+                  <label>DNS Hosts</label>
+                  <textarea class="textarea" id="set-dns-hosts" rows="4" placeholder="domain ip1 ip2&#10;example.com 1.2.3.4"></textarea>
+                </div>
+                <div class="form-hint">远程 DNS 只对非大陆域名生效，留空则只用直连 DNS。出站预解析会在启动前把节点服务器域名解析好写入 dns.hosts（最多 200 个、限时 3 秒），避免拨号时再等 DNS。每行一条 Hosts 记录。</div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">系统代理</div>
+                <div class="form-row vertical">
+                  <label>例外地址（ProxyOverride）</label>
+                  <textarea class="textarea" id="set-proxy-bypass" rows="3" placeholder="留空使用内置局域网例外"></textarea>
+                </div>
+                <div class="form-hint">使用分号分隔，例如 localhost;127.*;10.*;192.168.*。留空即沿用默认列表。</div>
               </div>
 
               <div class="card">
                 <div class="card-title">测速与加载</div>
                 <div class="form-row"><label>测速地址</label><input class="input" id="set-test-url" /></div>
+                <div class="form-row">
+                  <label>智能选择方式</label>
+                  <select class="select" id="set-smart-select">
+                    <option value="latency">最低延迟</option>
+                    <option value="speed">最快速度</option>
+                  </select>
+                </div>
+                <div class="form-row"><label>下载测速地址</label><input class="input" id="set-speed-url" placeholder="https://cachefly.cachefly.net/10mb.test" /></div>
                 <div class="form-row"><label>测速超时 (ms)</label><input class="input" id="set-test-timeout" type="number" min="1000" max="20000" /></div>
                 <div class="form-row"><label>并发数</label><input class="input" id="set-test-concurrency" type="number" min="1" max="64" /></div>
                 <div class="form-row"><label>当前连接信息网址</label><input class="input" id="set-info-url" placeholder="https://www.cloudflare.com/cdn-cgi/trace" /></div>
@@ -359,6 +401,7 @@
                 <dl>
                   <div><dt>应用版本</dt><dd id="about-version">0.1.0</dd></div>
                   <div><dt>引擎</dt><dd id="about-engine">mihomo</dd></div>
+                  <div><dt>Xray 兜底</dt><dd id="about-xray">未启用</dd></div>
                   <div><dt>数据目录</dt><dd id="about-data" class="mono">--</dd></div>
                 </dl>
                 <div class="about-actions">

@@ -5,6 +5,16 @@ use std::collections::HashMap;
 
 pub const PROXY_GROUP: &str = "PROXY";
 
+/// The Xray sidecar exposed to mihomo as a local socks upstream. Nodes routed to
+/// Xray are not written as Clash proxies at all; they all map to this one entry
+/// and the sidecar is re-pointed at the chosen node before the switch.
+#[derive(Debug, Clone)]
+pub struct XrayUpstream {
+    pub tag: String,
+    pub socks_port: u16,
+    pub node_ids: std::collections::HashSet<u64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct EngineOptions {
     pub mixed_port: u16,
@@ -19,6 +29,17 @@ pub struct EngineOptions {
     pub custom_rules: Vec<String>,
     /// 0 means every supported node.
     pub max_nodes: usize,
+    /// `domain ip1 ip2` lines.
+    pub dns_hosts: Vec<String>,
+    /// Plain resolver for direct domains; empty keeps `dns_servers`.
+    pub dns_direct: String,
+    /// Optional remote resolver (DoH/DoT) used for non-CN domains.
+    pub dns_remote: String,
+    /// Plain-IP resolver used to bootstrap the resolver hostnames.
+    pub dns_bootstrap: String,
+    /// Answer no AAAA records.
+    pub block_aaaa: bool,
+    pub xray: Option<XrayUpstream>,
 }
 
 impl Default for EngineOptions {
@@ -35,8 +56,50 @@ impl Default for EngineOptions {
             dns_servers: vec!["223.5.5.5".to_string(), "119.29.29.29".to_string()],
             custom_rules: Vec::new(),
             max_nodes: 0,
+            dns_hosts: Vec::new(),
+            dns_direct: String::new(),
+            dns_remote: String::new(),
+            dns_bootstrap: String::new(),
+            block_aaaa: false,
+            xray: None,
         }
     }
+}
+
+/// `domain ip1 ip2` (or `ip domain`) lines into the Clash `hosts` table.
+fn parse_hosts(lines: &[String]) -> Map<String, Value> {
+    let mut hosts = Map::new();
+    for line in lines {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with("//") {
+            continue;
+        }
+        // v2rayN writes `domain ip...`, a few guides write `ip domain`; the
+        // token that carries letters is the domain either way.
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.len() < 2 {
+            continue;
+        }
+        let Some(domain_index) = tokens
+            .iter()
+            .position(|token| token.contains(char::is_alphabetic))
+        else {
+            continue;
+        };
+        let domain = tokens[domain_index];
+        let addresses: Vec<&str> = tokens
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != domain_index)
+            .map(|(_, token)| *token)
+            .collect();
+        if domain.is_empty() || addresses.is_empty() {
+            continue;
+        }
+        let list: Vec<Value> = addresses.iter().map(|ip| json!(ip)).collect();
+        hosts.insert(domain.to_string(), Value::Array(list));
+    }
+    hosts
 }
 
 /// Build a complete Clash configuration understood by the bundled engine.
@@ -59,6 +122,12 @@ pub fn build_engine_config(
     let mut mapping: HashMap<u64, String> = HashMap::new();
 
     for node in nodes.iter().filter(|node| node.supported()).take(limit) {
+        if let Some(xray) = &opts.xray {
+            if xray.node_ids.contains(&node.id) {
+                mapping.insert(node.id, xray.tag.clone());
+                continue;
+            }
+        }
         let Some(Value::Object(mut proxy)) = node.clash.clone() else {
             continue;
         };
@@ -78,8 +147,7 @@ pub fn build_engine_config(
     }
 
     let mut config = Map::new();
-    config.insert("mixed-port".to_string(), json!(opts.mixed_port));
-    config.insert("allow-lan".to_string(), json!(opts.allow_lan));
+    config.insert("mixed-port".to_string(), json!(opts.mixed_port));    config.insert("allow-lan".to_string(), json!(opts.allow_lan));
     config.insert(
         "bind-address".to_string(),
         json!(if opts.allow_lan { "*" } else { "127.0.0.1" }),
@@ -106,12 +174,31 @@ pub fn build_engine_config(
     // by the policy resolver.
     let mut dns = json!({
         "enable": true,
-        "ipv6": opts.ipv6,
+        "ipv6": opts.ipv6 && !opts.block_aaaa,
         "listen": "127.0.0.1:1053",
         "default-nameserver": ["223.5.5.5", "119.29.29.29"],
         "proxy-server-nameserver": ["223.5.5.5", "119.29.29.29"],
         "nameserver": opts.dns_servers,
     });
+    if !opts.dns_bootstrap.trim().is_empty() {
+        let bootstrap = json!([opts.dns_bootstrap.trim()]);
+        dns["default-nameserver"] = bootstrap.clone();
+        dns["proxy-server-nameserver"] = bootstrap;
+    }
+    if !opts.dns_direct.trim().is_empty() {
+        dns["nameserver"] = json!([opts.dns_direct.trim()]);
+    }
+    if !opts.dns_remote.trim().is_empty() {
+        // Opt-in only: an unreachable DoH endpoint here used to burn the full
+        // timeout on every domestic lookup, so an empty value must keep the
+        // simple resolver list above untouched.
+        dns["fallback"] = json!([opts.dns_remote.trim()]);
+        dns["fallback-filter"] = json!({ "geoip": true, "geoip-code": "CN" });
+    }
+    let hosts = parse_hosts(&opts.dns_hosts);
+    if !hosts.is_empty() {
+        dns["hosts"] = Value::Object(hosts);
+    }
     if opts.tun_enable {
         dns["enhanced-mode"] = json!("fake-ip");
         dns["fake-ip-range"] = json!("198.18.0.1/16");
@@ -135,9 +222,23 @@ pub fn build_engine_config(
         config.insert("tun".to_string(), json!({ "enable": false }));
     }
 
+    let mut group_proxies: Vec<Value> = Vec::new();
+    if let Some(xray) = &opts.xray {
+        if !xray.node_ids.is_empty() {
+            // All Xray-backed nodes share this single socks upstream; the
+            // sidecar is repointed at the chosen node before the switch.
+            proxies.push(json!({
+                "name": xray.tag,
+                "type": "socks5",
+                "server": "127.0.0.1",
+                "port": xray.socks_port,
+                "udp": true,
+            }));
+            group_proxies.push(json!(xray.tag));
+        }
+    }
     config.insert("proxies".to_string(), Value::Array(proxies));
-
-    let mut group_proxies: Vec<Value> = names.iter().map(|name| json!(name)).collect();
+    group_proxies.extend(names.iter().map(|name| json!(name)));
     group_proxies.push(json!("DIRECT"));
     config.insert(
         "proxy-groups".to_string(),
@@ -178,10 +279,10 @@ pub fn build_engine_config(
         "DOMAIN-SUFFIX,githubusercontent.com,PROXY".to_string(),
         "GEOIP,CN,DIRECT".to_string(),
     ]);
-    rules.push(if names.is_empty() {
-        "MATCH,DIRECT".to_string()
-    } else {
+    rules.push(if group_proxies.len() > 1 {
         format!("MATCH,{PROXY_GROUP}")
+    } else {
+        "MATCH,DIRECT".to_string()
     });
     config.insert("rules".to_string(), json!(rules));
 
@@ -265,5 +366,53 @@ mod tests {
         let (config, _) = build_engine_config(&[], &EngineOptions::default());
         let rules = config["rules"].as_array().unwrap();
         assert_eq!(rules.last().unwrap(), "MATCH,DIRECT");
+    }
+
+    #[test]
+    fn xray_nodes_share_one_socks_upstream() {
+        let nodes = vec![node(1, "one"), node(2, "two")];
+        let opts = EngineOptions {
+            xray: Some(XrayUpstream {
+                tag: "XRAY".to_string(),
+                socks_port: 10809,
+                node_ids: [2u64].into_iter().collect(),
+            }),
+            ..EngineOptions::default()
+        };
+        let (config, mapping) = build_engine_config(&nodes, &opts);
+        assert_eq!(mapping[&1], "00000 one");
+        assert_eq!(mapping[&2], "XRAY");
+        let proxies = config["proxies"].as_array().unwrap();
+        assert_eq!(proxies.len(), 2, "one clash proxy + one socks upstream");
+        let socks = proxies
+            .iter()
+            .find(|proxy| proxy["name"] == "XRAY")
+            .expect("socks upstream missing");
+        assert_eq!(socks["type"], "socks5");
+        assert_eq!(socks["port"], 10809);
+        assert_eq!(
+            config["proxy-groups"][0]["proxies"][0],
+            json!("XRAY"),
+            "the upstream must be selectable in the group"
+        );
+    }
+
+    #[test]
+    fn dns_hosts_accept_domain_first_and_ip_first() {
+        let opts = EngineOptions {
+            dns_hosts: vec![
+                "example.com 1.2.3.4 5.6.7.8".to_string(),
+                "9.9.9.9 other.com".to_string(),
+                "# comment".to_string(),
+                "broken".to_string(),
+            ],
+            ..EngineOptions::default()
+        };
+        let (config, _) = build_engine_config(&[], &opts);
+        let hosts = &config["dns"]["hosts"];
+        assert_eq!(hosts["example.com"][0], "1.2.3.4");
+        assert_eq!(hosts["example.com"][1], "5.6.7.8");
+        assert_eq!(hosts["other.com"][0], "9.9.9.9");
+        assert!(hosts.get("broken").is_none());
     }
 }
