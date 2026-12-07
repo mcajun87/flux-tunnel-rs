@@ -1,0 +1,37 @@
+name: release-android
+
+# Uploads the official FlClash APKs to an existing GitHub Release.
+# Running this on GitHub's runners avoids the very slow local download from
+# objects.githubusercontent.com.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download FlClash APKs
+        run: |
+          set -euo pipefail
+          base="https://github.com/concord-net/FlClash/releases/download/v0.9.5"
+          curl -fL --retry 3 -o FlClash-0.9.5-android-arm64.apk "$base/FlClash-0.9.5-android-arm64.apk"
+          curl -fL --retry 3 -o FlClash-0.9.5-android-armv7.apk "$base/FlClash-0.9.5-android-armv7.apk"
+          ls -lh *.apk
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ inputs.tag }}" \
+            FlClash-0.9.5-android-arm64.apk \
+            FlClash-0.9.5-android-armv7.apk \
+            --clobber \
+            --repo "$GITHUB_REPOSITORY"
