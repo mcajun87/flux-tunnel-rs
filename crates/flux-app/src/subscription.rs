@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use flux_core::parser::parse_subscription;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -216,31 +216,14 @@ pub async fn refresh_subscription(app: AppHandle, subscription_id: String) -> Re
     };
 
     let mut store = state.store.write().await;
-    let existing_ids: HashSet<u64> = store.nodes.iter().map(|node| node.id).collect();
-    let preserved: HashMap<u64, (Option<u32>, Option<u64>, bool)> = store
-        .nodes
-        .iter()
-        .filter(|node| node.subscription_id == subscription.id)
-        .map(|node| (node.id, (node.latency_ms, node.speed_bps, node.favorite)))
-        .collect();
-
-    store
-        .nodes
-        .retain(|node| node.subscription_id != subscription.id);
-    let mut added = 0usize;
-    for mut node in parsed.nodes {
-        if existing_ids.contains(&node.id) {
-            continue;
-        }
-        if let Some((latency, speed, favorite)) = preserved.get(&node.id) {
-            node.latency_ms = *latency;
-            node.speed_bps = *speed;
-            node.favorite = *favorite;
-        }
-        node.favorite = store.favorite_ids.contains(&node.id);
-        store.nodes.push(node);
-        added += 1;
-    }
+    let favorites = store.favorite_ids.clone();
+    let merge = flux_core::merge_subscription_nodes(
+        &mut store.nodes,
+        &subscription.id,
+        parsed.nodes,
+        &favorites,
+    );
+    let added = merge.added;
 
     if let Some(entry) = store
         .subscriptions

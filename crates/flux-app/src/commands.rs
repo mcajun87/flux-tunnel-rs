@@ -308,6 +308,7 @@ pub async fn test_delays(
         return Err("请先启动引擎再测速".to_string());
     }
     let mut seen = HashSet::new();
+    let requested = ids.len();
     let ids: Vec<u64> = ids
         .into_iter()
         .filter(|id| seen.insert(*id))
@@ -320,6 +321,16 @@ pub async fn test_delays(
         return Err("已有测速任务正在运行".to_string());
     }
     state.cancel_tests.store(false, AtomicOrdering::SeqCst);
+    if requested > ids.len() {
+        state.push_log(
+            &app,
+            "warn",
+            format!(
+                "本次请求 {requested} 个节点，超过单批上限，只测前 {} 个",
+                ids.len()
+            ),
+        );
+    }
 
     let (test_url, timeout_ms, concurrency) = {
         let store = state.store.read().await;
@@ -374,6 +385,13 @@ pub async fn test_delays(
                 let Ok(_permit) = semaphore.acquire().await else {
                     return;
                 };
+                if app
+                    .state::<AppState>()
+                    .cancel_tests
+                    .load(AtomicOrdering::SeqCst)
+                {
+                    return;
+                }
                 let result = engine::proxy_delay(&app, id, &test_url, timeout_ms).await;
                 match &result {
                     Ok(_) => {
@@ -391,13 +409,14 @@ pub async fn test_delays(
                         }
                     }
                 }
-                let latency = result.as_ref().ok().copied().unwrap_or(0);
+                let latency = result.as_ref().ok().copied();
                 let state = app.state::<AppState>();
                 {
                     let mut store = state.store.write().await;
                     if let Some(node) = store.nodes.iter_mut().find(|node| node.id == id) {
-                        node.latency_ms = Some(latency);
+                        node.latency_ms = latency;
                     }
+                    store.tested_ids.insert(id);
                 }
                 let _ = app.emit(
                     "delay",
@@ -657,7 +676,8 @@ pub async fn set_system_proxy(
             return Err("请先启动引擎".to_string());
         }
     }
-    crate::sysproxy::set_system_proxy(enabled, port)?;
+    let backup = state.paths.data_dir.join("proxy_backup.txt");
+    crate::sysproxy::set_system_proxy(enabled, port, &backup)?;
     {
         let mut store = state.store.write().await;
         store.settings.system_proxy = enabled;
@@ -761,7 +781,9 @@ pub async fn export_config(state: State<'_, AppState>) -> Result<String, String>
 
 #[tauri::command]
 pub async fn quit_app(app: AppHandle) -> Result<(), String> {
-    let _ = crate::sysproxy::set_system_proxy(false, 0);
+    let state = app.state::<AppState>();
+    let backup = state.paths.data_dir.join("proxy_backup.txt");
+    let _ = crate::sysproxy::set_system_proxy(false, 0, &backup);
     app.exit(0);
     Ok(())
 }
@@ -794,6 +816,14 @@ fn open_path(path: &std::path::Path) -> Result<(), String> {
 pub async fn bootstrap(app: AppHandle) {
     let state = app.state::<AppState>();
     let _ = state.persist().await;
+    {
+        let (port, enabled) = {
+            let store = state.store.read().await;
+            (store.settings.mixed_port, store.settings.system_proxy)
+        };
+        let backup = state.paths.data_dir.join("proxy_backup.txt");
+        crate::sysproxy::reconcile(&backup, port, enabled);
+    }
     let mut seeded = false;
     if let Ok(seed_path) = std::env::var("FLUX_SEED_FILE") {
         let empty = state.store.read().await.nodes.is_empty();

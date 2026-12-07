@@ -16,10 +16,12 @@
 //! subscription.
 
 pub mod clash;
+pub mod merge;
 pub mod model;
 pub mod parser;
 pub mod util;
 
 pub use clash::{build_engine_config, EngineOptions};
+pub use merge::{merge_subscription_nodes, MergeReport};
 pub use model::{Node, Protocol, Settings, Subscription};
 pub use parser::{parse_subscription, ParseOutcome};

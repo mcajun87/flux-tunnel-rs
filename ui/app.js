@@ -748,6 +748,14 @@ function bindProxyToolbar() {
     startTests(ids);
   });
   $("#test-fastest").addEventListener("click", testAndSelectFastest);
+  $("#test-cancel").addEventListener("click", async () => {
+    try {
+      await invoke("cancel_tests");
+      toast("已请求取消，正在结束已发出的请求…", "warn", 2500);
+    } catch (error) {
+      toast(String(error), "error");
+    }
+  });
 }
 
 async function startTests(ids) {
@@ -1145,6 +1153,7 @@ async function setupEvents() {
     app.testing = true;
     app.testTotal = event.payload?.total || 0;
     app.testDone = 0;
+    $("#test-cancel")?.classList.remove("hidden");
     updateTestProgress();
   });
 
@@ -1166,6 +1175,7 @@ async function setupEvents() {
 
   await listen("test-done", async (event) => {
     app.testing = false;
+    $("#test-cancel")?.classList.add("hidden");
     updateTestProgress();
     const payload = event.payload || {};
     const summary =
@@ -1181,6 +1191,8 @@ async function setupEvents() {
           await refreshSelected(true);
           renderHome();
           toast("已自动选择最快的节点", "success");
+        } else {
+          toast("这批节点都不可用，没有可自动选择的节点", "warn", 4000);
         }
       } catch (error) {
         toast(String(error), "warn");

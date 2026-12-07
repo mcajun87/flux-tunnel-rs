@@ -104,6 +104,7 @@ fn main() {
             }
 
             engine::spawn_traffic_loop(handle.clone());
+            engine::spawn_watchdog(handle.clone());
             subscription::spawn_auto_refresh_loop(handle.clone());
 
             let bootstrap_handle = handle.clone();
@@ -123,7 +124,8 @@ fn main() {
                     api.prevent_close();
                     let _ = window.hide();
                 } else {
-                    let _ = sysproxy::set_system_proxy(false, 0);
+                    let backup = state.paths.data_dir.join("proxy_backup.txt");
+                    let _ = sysproxy::set_system_proxy(false, 0, &backup);
                     app.exit(0);
                 }
             }

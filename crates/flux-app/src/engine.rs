@@ -94,16 +94,101 @@ pub async fn emit_engine(app: &AppHandle) {
     let _ = app.emit("engine", info);
 }
 
-pub async fn start_engine(app: AppHandle) -> Result<(), String> {
+/// An engine left behind by a hard kill keeps holding the mixed port and the
+/// DNS listener, which makes the fresh engine fail to bind. Only the pid we
+/// recorded ourselves is touched, never a user's own mihomo process.
+fn kill_orphan_engine(state: &AppState, app: &AppHandle) {
+    let pid_file = state.paths.data_dir.join("engine.pid");
+    let Ok(text) = std::fs::read_to_string(&pid_file) else {
+        return;
+    };
+    let _ = std::fs::remove_file(&pid_file);
+    let Ok(pid) = text.trim().parse::<u32>() else {
+        return;
+    };
+    if pid == 0 || pid == std::process::id() {
+        return;
+    }
+    #[cfg(windows)]
     {
-        let state = app.state::<AppState>();
-        let engine = state.engine.lock().await;
-        if matches!(engine.status, EngineStatus::Starting | EngineStatus::Running) {
-            return Ok(());
+        use std::os::windows::process::CommandExt;
+        let alive = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .creation_flags(0x0800_0000)
+            .output()
+            .map(|output| {
+                String::from_utf8_lossy(&output.stdout)
+                    .to_ascii_lowercase()
+                    .contains("mihomo")
+                    || String::from_utf8_lossy(&output.stdout)
+                        .to_ascii_lowercase()
+                        .contains("clash")
+            })
+            .unwrap_or(false);
+        if alive {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(0x0800_0000)
+                .output();
+            state.push_log(app, "warn", format!("已清理上次残留的内核进程 {pid}"));
+            std::thread::sleep(Duration::from_millis(600));
         }
     }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+    }
+}
 
+pub async fn start_engine(app: AppHandle) -> Result<(), String> {
+    // A stop in flight still owns the ports and the child handle. Waiting it
+    // out here keeps a quick stop -> start click from being dropped silently.
+    let mut claimed = false;
+    for _ in 0..30 {
+        {
+            let state = app.state::<AppState>();
+            let mut engine = state.engine.lock().await;
+            match engine.status {
+                EngineStatus::Starting | EngineStatus::Running => return Ok(()),
+                EngineStatus::Stopping => {}
+                _ => {
+                    // Claimed here, not after spawning, so two concurrent callers
+                    // cannot both pass the guard and start a second engine on the
+                    // same ports.
+                    engine.status = EngineStatus::Starting;
+                    engine.error = None;
+                    claimed = true;
+                }
+            }
+        }
+        if claimed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    if !claimed {
+        return Err("引擎正在停止，请稍候再启动".to_string());
+    }
+    match start_engine_inner(app.clone()).await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let state = app.state::<AppState>();
+            {
+                let mut engine = state.engine.lock().await;
+                if engine.status == EngineStatus::Starting {
+                    engine.status = EngineStatus::Error;
+                    engine.error = Some(error.clone());
+                }
+            }
+            emit_engine(&app).await;
+            Err(error)
+        }
+    }
+}
+
+async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
+    kill_orphan_engine(state.inner(), &app);
     let (mut settings, nodes, selected) = {
         let store = state.store.read().await;
         (store.settings.clone(), store.nodes.clone(), store.selected_node)
@@ -242,6 +327,9 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
         state
             .engine_pid
             .store(pid.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    }
+    if let Some(pid) = pid {
+        let _ = std::fs::write(state.paths.data_dir.join("engine.pid"), pid.to_string());
     }
     let _ = state.persist_store().await;
     emit_engine(&app).await;
@@ -390,7 +478,10 @@ async fn wait_until_ready(app: AppHandle) {
                     }
                 }
                 if system_proxy {
-                    if let Err(error) = crate::sysproxy::set_system_proxy(true, mixed_port) {
+                    let backup = state.paths.data_dir.join("proxy_backup.txt");
+                    if let Err(error) =
+                        crate::sysproxy::set_system_proxy(true, mixed_port, &backup)
+                    {
                         state.push_log(&app, "warn", format!("恢复系统代理失败: {error}"));
                     }
                 }
@@ -399,6 +490,10 @@ async fn wait_until_ready(app: AppHandle) {
             _ => {}
         }
     }
+}
+
+fn clear_pid_file(state: &AppState) {
+    let _ = std::fs::remove_file(state.paths.data_dir.join("engine.pid"));
 }
 
 async fn fail_engine(app: &AppHandle, reason: &str) {
@@ -417,6 +512,7 @@ async fn fail_engine(app: &AppHandle, reason: &str) {
             .store(0, std::sync::atomic::Ordering::Relaxed);
     }
     state.push_log(app, "error", format!("引擎启动失败: {reason}"));
+    clear_pid_file(state.inner());
     emit_engine(app).await;
 }
 
@@ -443,6 +539,7 @@ pub async fn stop_engine(app: &AppHandle) -> Result<(), String> {
     state
         .engine_pid
         .store(0, std::sync::atomic::Ordering::Relaxed);
+    clear_pid_file(state.inner());
     let was_proxy = {
         let mut store = state.store.write().await;
         let was = store.settings.system_proxy;
@@ -450,7 +547,8 @@ pub async fn stop_engine(app: &AppHandle) -> Result<(), String> {
         was
     };
     if was_proxy {
-        let _ = crate::sysproxy::set_system_proxy(false, 0);
+        let backup = state.paths.data_dir.join("proxy_backup.txt");
+        let _ = crate::sysproxy::set_system_proxy(false, 0, &backup);
         let _ = state.persist_store().await;
     }
     state.push_log(&app, "info", "引擎已停止");
@@ -592,10 +690,69 @@ pub async fn proxy_delay(
         .ok_or_else(|| "测速结果缺少 delay".to_string())
 }
 
+/// Watches the engine process after startup so a crash is reported instead of
+/// leaving the UI claiming it is connected while traffic is already dead.
+pub fn spawn_watchdog(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let state = app.state::<AppState>();
+            let exit = {
+                let mut engine = state.engine.lock().await;
+                if engine.status != EngineStatus::Running {
+                    None
+                } else {
+                    match engine.child.as_mut() {
+                        Some(child) => match child.try_wait() {
+                            Ok(Some(status)) => Some(status.to_string()),
+                            Ok(None) => None,
+                            Err(_) => None,
+                        },
+                        None => Some("进程丢失".to_string()),
+                    }
+                }
+            };
+            let Some(code) = exit else { continue };
+
+            let was_proxy = {
+                let mut store = state.store.write().await;
+                let was = store.settings.system_proxy;
+                store.settings.system_proxy = false;
+                was
+            };
+            if was_proxy {
+                let backup = state.paths.data_dir.join("proxy_backup.txt");
+                let _ = crate::sysproxy::set_system_proxy(false, 0, &backup);
+            }
+            {
+                let mut engine = state.engine.lock().await;
+                engine.child = None;
+                engine.status = EngineStatus::Error;
+                engine.error = Some(format!("引擎异常退出: {code}"));
+                engine.names.clear();
+                engine.pid = None;
+                engine.version = None;
+                state
+                    .engine_pid
+                    .store(0, std::sync::atomic::Ordering::Relaxed);
+            }
+            let _ = state.persist_store().await;
+            clear_pid_file(state.inner());
+            state.push_log(
+                &app,
+                "error",
+                format!("引擎异常退出（{code}），连接已断开，请重新启动引擎"),
+            );
+            emit_engine(&app).await;
+        }
+    });
+}
+
 pub fn spawn_traffic_loop(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut upload_total = 0u64;
         let mut download_total = 0u64;
+        let mut warned = false;
         loop {
             tokio::time::sleep(Duration::from_secs(1)).await;
             let state = app.state::<AppState>();
@@ -618,8 +775,20 @@ pub fn spawn_traffic_loop(app: AppHandle) {
                 continue;
             };
             if !response.status().is_success() {
+                if !warned {
+                    warned = true;
+                    state.push_log(
+                        &app,
+                        "warn",
+                        format!(
+                            "流量统计接口返回 {}，面板网速可能一直显示 0（检查控制端口与 secret）",
+                            response.status()
+                        ),
+                    );
+                }
                 continue;
             }
+            warned = false;
             let Ok(value) = response.json::<Value>().await else {
                 continue;
             };

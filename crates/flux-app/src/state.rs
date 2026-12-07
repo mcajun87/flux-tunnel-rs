@@ -29,6 +29,11 @@ pub struct Store {
     pub selected_node: Option<u64>,
     #[serde(default)]
     pub favorite_ids: HashSet<u64>,
+    /// Nodes that have been through a latency test at least once, dead ones
+    /// included. Without it "已测" only counted reachable nodes, so a run over
+    /// 200 nodes reported "已测 7 个".
+    #[serde(default)]
+    pub tested_ids: HashSet<u64>,
     /// Parsed nodes are persisted separately (nodes.json) because the list can
     /// be tens of thousands of entries long.
     #[serde(skip)]
@@ -54,6 +59,7 @@ impl Default for Store {
             settings: Settings::default(),
             selected_node: None,
             favorite_ids: HashSet::new(),
+            tested_ids: HashSet::new(),
             nodes: Vec::new(),
             installed_at: now_ts(),
             initialized: false,
@@ -99,8 +105,10 @@ impl Store {
             if node.supported() {
                 supported += 1;
             }
-            if let Some(latency) = node.latency_ms {
+            if node.latency_ms.is_some() || self.tested_ids.contains(&node.id) {
                 tested += 1;
+            }
+            if let Some(latency) = node.latency_ms {
                 if latency > 0 {
                     alive += 1;
                 }
@@ -233,12 +241,16 @@ pub struct AppState {
 impl AppState {
     pub fn new(paths: Paths, store: Store, http: reqwest::Client) -> Self {
         let close_to_tray = store.settings.close_to_tray;
+        let mut logs = VecDeque::with_capacity(600);
+        for line in load_tail_logs(&paths.log_file, 200) {
+            logs.push_back(line);
+        }
         Self {
             paths,
             store: tokio::sync::RwLock::new(store),
             engine: tokio::sync::Mutex::new(EngineManager::new()),
             http,
-            logs: StdMutex::new(VecDeque::with_capacity(600)),
+            logs: StdMutex::new(logs),
             persist_lock: tokio::sync::Mutex::new(()),
             boot_ts: now_ts(),
             testing: std::sync::atomic::AtomicBool::new(false),
@@ -284,14 +296,34 @@ impl AppState {
             while logs.len() > 600 {
                 logs.pop_front();
             }
-            if let Ok(mut file) = std::fs::OpenOptions::new()
+            let path = &self.paths.log_file;
+            let mut file = std::fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(&self.paths.log_file)
-            {
+                .open(path)
+                .ok();
+            // mihomo at info level prints one line per connection, so this file
+            // grows by megabytes per hour; keep it bounded at 8 MB.
+            let too_big = file
+                .as_ref()
+                .and_then(|handle| handle.metadata().ok())
+                .map(|meta| meta.len() > 8 * 1024 * 1024)
+                .unwrap_or(false);
+            if too_big {
+                drop(file);
+                let old = path.with_extension("log.1");
+                let _ = std::fs::remove_file(&old);
+                let _ = std::fs::rename(path, &old);
+                file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(path)
+                    .ok();
+            }
+            if let Some(mut handle) = file {
                 use std::io::Write;
                 let _ = writeln!(
-                    file,
+                    handle,
                     "{} [{}] {}",
                     chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
                     level.to_uppercase(),
@@ -311,8 +343,49 @@ impl AppState {
     }
 }
 
-pub fn load_store(paths: &Paths) -> Store {
-    let mut store = std::fs::read_to_string(&paths.store_file)
+/// Replays the tail of the log file so the log page is not empty right after
+/// a restart. Lines are written as `2026-12-07 20:46:09 [INFO] message`.
+fn load_tail_logs(path: &Path, limit: usize) -> Vec<LogLine> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut lines: Vec<LogLine> = Vec::new();
+    for raw in text.lines() {
+        let raw = raw.trim_end();
+        if raw.is_empty() {
+            continue;
+        }
+        let (ts, rest) = match raw.split_once(" [") {
+            Some((stamp, rest)) => {
+                let ts = chrono::NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d %H:%M:%S")
+                    .map(|value| value.and_utc().timestamp() + 8 * 3600)
+                    .unwrap_or(0);
+                (ts, rest)
+            }
+            None => (0, raw),
+        };
+        let (level, message) = match rest.split_once("] ") {
+            Some((level, message)) => (level.to_ascii_lowercase(), message),
+            None => ("info".to_string(), rest),
+        };
+        lines.push(LogLine {
+            ts,
+            level,
+            message: message.to_string(),
+        });
+        if lines.len() > limit * 2 {
+            let drop = lines.len() - limit;
+            lines.drain(0..drop);
+        }
+    }
+    if lines.len() > limit {
+        let drop = lines.len() - limit;
+        lines.drain(0..drop);
+    }
+    lines
+}
+
+pub fn load_store(paths: &Paths) -> Store {    let mut store = std::fs::read_to_string(&paths.store_file)
         .ok()
         .and_then(|text| serde_json::from_str::<Store>(&text).ok())
         .unwrap_or_default();

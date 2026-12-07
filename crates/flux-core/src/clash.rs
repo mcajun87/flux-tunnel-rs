@@ -156,6 +156,18 @@ pub fn build_engine_config(
         "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve".to_string(),
         "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve".to_string(),
         "IP-CIDR6,::1/128,DIRECT,no-resolve".to_string(),
+    ];
+    // User rules sit above the built-in ones, the same way Clash Verge's
+    // "prepend custom rules" does; otherwise GEOIP,CN,DIRECT would swallow any
+    // user rule that targets a domestically hosted domain.
+    for rule in &opts.custom_rules {
+        let rule = rule.trim();
+        if rule.is_empty() || rule.starts_with('#') || rule.starts_with("//") || !rule.contains(',') {
+            continue;
+        }
+        rules.push(rule.to_string());
+    }
+    rules.extend([
         // Without these the latency probe target (gstatic/cloudflare) resolves
         // to a polluted CN address and would be answered by GEOIP,CN,DIRECT,
         // so the probe would measure the direct route instead of the node.
@@ -165,14 +177,7 @@ pub fn build_engine_config(
         "DOMAIN-SUFFIX,github.com,PROXY".to_string(),
         "DOMAIN-SUFFIX,githubusercontent.com,PROXY".to_string(),
         "GEOIP,CN,DIRECT".to_string(),
-    ];
-    for rule in &opts.custom_rules {
-        let rule = rule.trim();
-        if rule.is_empty() || rule.starts_with('#') || rule.starts_with("//") || !rule.contains(',') {
-            continue;
-        }
-        rules.push(rule.to_string());
-    }
+    ]);
     rules.push(if names.is_empty() {
         "MATCH,DIRECT".to_string()
     } else {
