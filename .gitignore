@@ -7,3 +7,5 @@ dist/
 crates/flux-app/resources/engine/clash-rs
 crates/flux-app/resources/engine/clash-rs.exe
 crates/flux-app/gen/
+crates/flux-app/resources/engine/mihomo
+crates/flux-app/resources/engine/mihomo.exe

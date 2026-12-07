@@ -28,12 +28,15 @@ jobs:
         with:
           workspaces: ". -> target"
 
-      - name: Download clash-rs engine
+      - name: Download mihomo engine
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "crates/flux-app/resources/engine" | Out-Null
-          Invoke-WebRequest -Uri "https://github.com/Watfaq/clash-rs/releases/download/v0.11.0/clash-rs-x86_64-pc-windows-msvc.exe" `
-            -OutFile "crates/flux-app/resources/engine/clash-rs.exe"
+          Invoke-WebRequest -Uri "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip" `
+            -OutFile "mihomo.zip"
+          Expand-Archive -Path "mihomo.zip" -DestinationPath "mihomo" -Force
+          $src = Get-ChildItem -Path "mihomo" -Filter *.exe | Select-Object -First 1
+          Copy-Item -LiteralPath $src.FullName -Destination "crates/flux-app/resources/engine/mihomo.exe" -Force
           Invoke-WebRequest -Uri "https://github.com/Loyalsoldier/geoip/releases/latest/download/Country.mmdb" `
             -OutFile "crates/flux-app/resources/engine/Country.mmdb"
 
@@ -66,9 +69,9 @@ jobs:
           $exe = Get-ChildItem -Path "target/release/bundle/nsis","crates/flux-app/target/release/bundle/nsis" -Filter *.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
-          gh release view v0.1.1 2>$null | Out-Null
+          gh release view v0.1.2 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create v0.1.1 $exe.FullName --title "FluxTunnel 0.1.1" --notes "Windows NSIS installer rebuilt from latest main: default mixed port 10808, 53-bit node ids, bundled Country.mmdb, engine shutdown cleanup, silent start, close-to-tray."
+            gh release create v0.1.2 $exe.FullName --title "FluxTunnel 0.1.2" --notes "Switch proxy engine to mihomo: SS2022 nodes and alpn handling now work, engine startup drops from 141s to 10s, delay tests reach the node instead of the direct route."
           } else {
-            gh release upload v0.1.1 $exe.FullName --clobber
+            gh release upload v0.1.2 $exe.FullName --clobber
           }

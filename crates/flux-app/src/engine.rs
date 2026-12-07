@@ -112,7 +112,7 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
             &app,
             "warn",
             format!(
-                "混合端口 {} 已被占用，改用 {}（可能是上次异常退出残留的 clash-rs）",
+                "混合端口 {} 已被占用，改用 {}（可能是上次异常退出的内核残留）",
                 settings.mixed_port, mixed_port
             ),
         );
@@ -133,8 +133,7 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
         .paths
         .resolve_engine(&settings.engine_path)
         .ok_or_else(|| {
-            "未找到 clash-rs 引擎。请把 clash-rs 放到 resources/engine/，或在设置中指定引擎路径。"
-                .to_string()
+            "未找到代理内核。请把 mihomo 放到 resources/engine/，或在设置中指定内核路径。".to_string()
         })?;
     ensure_geoip(&engine_path, &state.paths.runtime_dir, &app);
 
@@ -188,12 +187,22 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
     );
 
     let mut command = Command::new(&engine_path);
+    let is_mihomo = engine_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(|name| name.to_ascii_lowercase().contains("mihomo"))
+        .unwrap_or(false);
+    if is_mihomo {
+        command.arg("-d").arg(&runtime_dir);
+    } else {
+        command
+            .arg("-d")
+            .arg(&runtime_dir)
+            .arg("-c")
+            .arg(&config_path)
+            .arg("--compatibility");
+    }
     command
-        .arg("-d")
-        .arg(&runtime_dir)
-        .arg("-c")
-        .arg(&config_path)
-        .arg("--compatibility")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

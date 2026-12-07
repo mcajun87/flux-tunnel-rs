@@ -190,6 +190,14 @@ fn set(map: &mut Map<String, Value>, key: &str, value: Value) {
     map.insert(key.to_string(), value);
 }
 
+fn split_alpn(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(|item| item.trim())
+        .filter(|item| !item.is_empty())
+        .map(|item| item.to_string())
+        .collect()
+}
+
 fn value_str(value: &Value, key: &str) -> Option<String> {
     let item = value.get(key)?;
     if let Some(s) = item.as_str() {
@@ -442,7 +450,7 @@ fn parse_vmess(uri: &str) -> Result<ParsedNode, ParseError> {
             set(&mut map, "servername", json!(sni));
         }
         if let Some(alpn) = value_str(&value, "alpn") {
-            set(&mut map, "alpn", json!(alpn));
+            set(&mut map, "alpn", json!(split_alpn(&alpn)));
         }
     }
 
@@ -548,7 +556,7 @@ fn parse_vless(uri: &str) -> Result<ParsedNode, ParseError> {
             set(&mut map, "servername", json!(sni));
         }
         if let Some(alpn) = q1(&query, "alpn") {
-            set(&mut map, "alpn", json!(alpn));
+            set(&mut map, "alpn", json!(split_alpn(&alpn)));
         }
         if let Some(fp) = q1(&query, "fp") {
             set(&mut map, "client-fingerprint", json!(fp));

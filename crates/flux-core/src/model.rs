@@ -201,7 +201,7 @@ impl Default for Settings {
             custom_rules: Vec::new(),
             test_url: "https://www.gstatic.com/generate_204".to_string(),
             test_timeout_ms: 5000,
-            test_concurrency: 16,
+            test_concurrency: 32,
             max_engine_nodes: 0,
             theme: "dark".to_string(),
             language: "zh".to_string(),
@@ -210,3 +210,4 @@ impl Default for Settings {
         }
     }
 }
+

@@ -182,9 +182,9 @@ impl Paths {
         }
 
         let names: &[&str] = if cfg!(windows) {
-            &["clash-rs.exe", "clash-rs"]
+            &["mihomo.exe", "mihomo", "clash-rs.exe", "clash-rs"]
         } else {
-            &["clash-rs", "clash-rs.exe"]
+            &["mihomo", "mihomo.exe", "clash-rs", "clash-rs.exe"]
         };
         let mut dirs: Vec<PathBuf> = Vec::new();
         if let Some(resource_dir) = &self.resource_dir {

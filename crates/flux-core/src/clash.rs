@@ -62,6 +62,7 @@ pub fn build_engine_config(
         let Some(Value::Object(mut proxy)) = node.clash.clone() else {
             continue;
         };
+        normalize_list_fields(&mut proxy);
         let index = proxies.len();
         let display = sanitize_name(&node.name);
         let display = if display.is_empty() {
@@ -98,19 +99,27 @@ pub fn build_engine_config(
         json!({ "store-selected": true, "store-fake-ip": true }),
     );
 
+    // Only domestic resolvers are used on purpose: the fallback DoH endpoints
+    // (1.1.1.1 / 8.8.8.8) are unreachable from CN networks, so every domain the
+    // upstream resolver answers with a CN address burned the full DoH timeout.
+    // Proxy server hostnames get their own resolver so a node is never blocked
+    // by the policy resolver.
+    let mut dns = json!({
+        "enable": true,
+        "ipv6": opts.ipv6,
+        "listen": "127.0.0.1:1053",
+        "default-nameserver": ["223.5.5.5", "119.29.29.29"],
+        "proxy-server-nameserver": ["223.5.5.5", "119.29.29.29"],
+        "nameserver": opts.dns_servers,
+    });
     if opts.tun_enable {
-        config.insert(
-            "dns".to_string(),
-            json!({
-                "enable": true,
-                "ipv6": opts.ipv6,
-                "enhanced-mode": "fake-ip",
-                "fake-ip-range": "198.18.0.1/16",
-                "default-nameserver": ["223.5.5.5", "119.29.29.29"],
-                "nameserver": opts.dns_servers,
-                "fallback": ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
-            }),
-        );
+        dns["enhanced-mode"] = json!("fake-ip");
+        dns["fake-ip-range"] = json!("198.18.0.1/16");
+        dns["fake-ip-filter"] = json!(["*.lan", "*.local", "localhost.ptlogin2.qq.com"]);
+    }
+    config.insert("dns".to_string(), dns);
+
+    if opts.tun_enable {
         config.insert(
             "tun".to_string(),
             json!({
@@ -147,6 +156,14 @@ pub fn build_engine_config(
         "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve".to_string(),
         "IP-CIDR,100.64.0.0/10,DIRECT,no-resolve".to_string(),
         "IP-CIDR6,::1/128,DIRECT,no-resolve".to_string(),
+        // Without these the latency probe target (gstatic/cloudflare) resolves
+        // to a polluted CN address and would be answered by GEOIP,CN,DIRECT,
+        // so the probe would measure the direct route instead of the node.
+        "DOMAIN-SUFFIX,gstatic.com,PROXY".to_string(),
+        "DOMAIN-SUFFIX,google.com,PROXY".to_string(),
+        "DOMAIN-SUFFIX,cloudflare.com,PROXY".to_string(),
+        "DOMAIN-SUFFIX,github.com,PROXY".to_string(),
+        "DOMAIN-SUFFIX,githubusercontent.com,PROXY".to_string(),
         "GEOIP,CN,DIRECT".to_string(),
     ];
     for rule in &opts.custom_rules {
@@ -166,8 +183,28 @@ pub fn build_engine_config(
     (Value::Object(config), mapping)
 }
 
-fn normalize_mode(mode: &str) -> &'static str {
-    match mode.to_ascii_lowercase().as_str() {
+/// The Clash/Mihomo schema requires these fields to be lists. Older stores
+/// persisted them as comma separated strings, which Clash Verge rejects.
+fn normalize_list_fields(proxy: &mut Map<String, Value>) {
+    for key in ["alpn", "ports", "hysteria2-ports"] {
+        let Some(Value::String(raw)) = proxy.get(key).cloned() else {
+            continue;
+        };
+        let items: Vec<Value> = raw
+            .split(',')
+            .map(|item| item.trim())
+            .filter(|item| !item.is_empty())
+            .map(|item| json!(item))
+            .collect();
+        if items.is_empty() {
+            proxy.remove(key);
+        } else {
+            proxy.insert(key.to_string(), Value::Array(items));
+        }
+    }
+}
+
+fn normalize_mode(mode: &str) -> &'static str {    match mode.to_ascii_lowercase().as_str() {
         "global" => "global",
         "direct" => "direct",
         _ => "rule",
