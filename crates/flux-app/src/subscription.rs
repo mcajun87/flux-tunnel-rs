@@ -223,7 +223,11 @@ pub async fn refresh_subscription(app: AppHandle, subscription_id: String) -> Re
         parsed.nodes,
         &favorites,
     );
-    let added = merge.added;
+    let owned = store
+        .nodes
+        .iter()
+        .filter(|node| node.subscription_id == subscription.id)
+        .count();
 
     if let Some(entry) = store
         .subscriptions
@@ -231,7 +235,10 @@ pub async fn refresh_subscription(app: AppHandle, subscription_id: String) -> Re
         .find(|entry| entry.id == subscription.id)
     {
         entry.last_updated = Some(crate::state::now_ts());
-        entry.node_count = added;
+        // Report the nodes this subscription actually owns, not just the ones
+        // newly added: a refresh that brings back the same nodes adds 0 but the
+        // subscription still holds them.
+        entry.node_count = owned;
         entry.last_error = None;
     }
 
@@ -245,11 +252,12 @@ pub async fn refresh_subscription(app: AppHandle, subscription_id: String) -> Re
         &app,
         "info",
         format!(
-            "订阅「{}」更新完成：解析 {} 条，去重 {} 条，可用节点 {} 条，耗时 {} ms",
+            "订阅「{}」更新完成：解析 {} 条，去重 {} 条，可用 {} 条，其中与其它订阅重合 {} 条，耗时 {} ms",
             subscription.name,
             report.total,
             report.duplicates,
-            node_count,
+            owned,
+            merge.duplicates,
             report.elapsed_ms
         ),
     );
@@ -295,30 +303,35 @@ pub async fn import_subscription_text(
         elapsed_ms: started.elapsed().as_millis() as u64,
     };
     let mut store = state.store.write().await;
-    let existing: HashSet<u64> = store.nodes.iter().map(|node| node.id).collect();
-    let mut added = 0usize;
-    for mut node in parsed.nodes {
-        if existing.contains(&node.id) {
-            continue;
-        }
-        node.favorite = store.favorite_ids.contains(&node.id);
-        store.nodes.push(node);
-        added += 1;
-    }
+    let favorites = store.favorite_ids.clone();
+    let merge = flux_core::merge_subscription_nodes(
+        &mut store.nodes,
+        &subscription_id,
+        parsed.nodes,
+        &favorites,
+    );
+    let owned = store
+        .nodes
+        .iter()
+        .filter(|node| node.subscription_id == subscription_id)
+        .count();
     if let Some(entry) = store
         .subscriptions
         .iter_mut()
         .find(|entry| entry.id == subscription_id)
     {
         entry.last_updated = Some(crate::state::now_ts());
-        entry.node_count = added;
+        entry.node_count = owned;
     }
     drop(store);
     let _ = state.persist().await;
     state.push_log(
         &app,
         "info",
-        format!("已导入本地订阅「{}」：{} 个节点", report.subscription_id, added),
+        format!(
+            "已导入本地订阅「{}」：新增 {} 个，与已有订阅重合 {} 个，本订阅共 {} 个节点",
+            subscription_id, merge.added, merge.duplicates, owned
+        ),
     );
     let _ = app.emit("subscriptions", report.clone());
     Ok(report)

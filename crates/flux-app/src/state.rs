@@ -234,6 +234,9 @@ pub struct AppState {
     pub boot_ts: i64,
     pub testing: std::sync::atomic::AtomicBool,
     pub cancel_tests: std::sync::atomic::AtomicBool,
+    /// Node ids of the most recent test batch, so "select fastest" only ranks
+    /// nodes that were actually tested now instead of stale old results.
+    pub last_test_batch: StdMutex<HashSet<u64>>,
     pub close_to_tray: std::sync::atomic::AtomicBool,
     pub engine_pid: std::sync::atomic::AtomicU32,
 }
@@ -255,6 +258,7 @@ impl AppState {
             boot_ts: now_ts(),
             testing: std::sync::atomic::AtomicBool::new(false),
             cancel_tests: std::sync::atomic::AtomicBool::new(false),
+            last_test_batch: StdMutex::new(HashSet::new()),
             close_to_tray: std::sync::atomic::AtomicBool::new(close_to_tray),
             engine_pid: std::sync::atomic::AtomicU32::new(0),
         }
@@ -402,6 +406,11 @@ pub fn load_store(paths: &Paths) -> Store {    let mut store = std::fs::read_to_
     }
     if store.settings.test_url == "http://www.gstatic.com/generate_204" {
         store.settings.test_url = "https://www.gstatic.com/generate_204".to_string();
+    }
+    // `speed.cloudflare.com/meta` answers 403 `{}` through most free nodes;
+    // Cloudflare's plain `cdn-cgi/trace` gives `ip=` plus `loc=`.
+    if store.settings.current_info_url.contains("speed.cloudflare.com/meta") {
+        store.settings.current_info_url = "https://www.cloudflare.com/cdn-cgi/trace".to_string();
     }
     store.apply_favorites();
     store.bootstrap();

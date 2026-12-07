@@ -36,6 +36,9 @@ pub struct ParseOutcome {
 
 pub fn parse_subscription(body: &str, subscription_id: &str) -> ParseOutcome {
     let text = decode_subscription_body(body);
+    if looks_like_clash_yaml(&text) {
+        return parse_clash_yaml(&text, subscription_id);
+    }
     let mut nodes = Vec::new();
     let mut errors: BTreeMap<String, usize> = BTreeMap::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -94,6 +97,127 @@ pub fn parse_subscription(body: &str, subscription_id: &str) -> ParseOutcome {
     }
 }
 
+/// Clash / mihomo style YAML subscription (`proxies:` list). Most commercial
+/// providers hand these out, and Clash Verge / v2rayN both accept them.
+fn looks_like_clash_yaml(text: &str) -> bool {
+    text.lines()
+        .take(200)
+        .any(|line| line.trim_start().starts_with("proxies:") || line.trim() == "proxy-providers:")
+}
+
+fn parse_clash_yaml(text: &str, subscription_id: &str) -> ParseOutcome {
+    let mut nodes = Vec::new();
+    let mut errors: BTreeMap<String, usize> = BTreeMap::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut total = 0usize;
+    let mut duplicates = 0usize;
+
+    let document: serde_yaml::Value = match serde_yaml::from_str(text) {
+        Ok(value) => value,
+        Err(_) => {
+            errors.insert("yaml".to_string(), 1);
+            return ParseOutcome {
+                nodes,
+                errors,
+                total: 0,
+                duplicates: 0,
+            };
+        }
+    };
+    let Some(proxies) = document.get("proxies").and_then(|value| value.as_sequence()) else {
+        errors.insert("yaml-proxies".to_string(), 1);
+        return ParseOutcome {
+            nodes,
+            errors,
+            total: 0,
+            duplicates: 0,
+        };
+    };
+
+    for entry in proxies {
+        total += 1;
+        let Ok(Value::Object(proxy)) = serde_yaml::from_value::<Value>(entry.clone()) else {
+            *errors.entry("yaml-entry".to_string()).or_insert(0) += 1;
+            continue;
+        };
+        let kind = proxy
+            .get("type")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let protocol = match kind.as_str() {
+            "ss" | "shadowsocks" => Protocol::Shadowsocks,
+            "ssr" => Protocol::Ssr,
+            "vmess" => Protocol::Vmess,
+            "vless" => Protocol::Vless,
+            "trojan" => Protocol::Trojan,
+            "hysteria2" | "hy2" => Protocol::Hysteria2,
+            "tuic" => Protocol::Tuic,
+            "wireguard" => Protocol::Wireguard,
+            "socks5" | "socks" => Protocol::Socks5,
+            "http" => Protocol::Http,
+            _ => Protocol::Unknown,
+        };
+        let server = proxy
+            .get("server")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let port = proxy
+            .get("port")
+            .and_then(|value| {
+                value
+                    .as_u64()
+                    .or_else(|| value.as_str()?.trim().parse::<u64>().ok())
+            })
+            .unwrap_or(0) as u16;
+        if server.is_empty() || port == 0 {
+            *errors.entry("yaml-missing".to_string()).or_insert(0) += 1;
+            continue;
+        }
+        let raw_name = proxy
+            .get("name")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .to_string();
+        let name = if raw_name.trim().is_empty() {
+            format!("{server}:{port}")
+        } else {
+            sanitize_name(&raw_name)
+        };
+        let fingerprint = serde_json::to_string(&Value::Object(proxy.clone()))
+            .unwrap_or_else(|_| format!("{kind}|{server}|{port}|{raw_name}"));
+        if !seen.insert(fingerprint.clone()) {
+            duplicates += 1;
+            continue;
+        }
+        let country = country_from_name(&name);
+        nodes.push(Node {
+            id: stable_id(&format!("yaml|{fingerprint}")),
+            name,
+            protocol,
+            server,
+            port,
+            subscription_id: subscription_id.to_string(),
+            country,
+            latency_ms: None,
+            speed_bps: None,
+            favorite: false,
+            clash: Some(Value::Object(proxy)),
+            raw: fingerprint,
+            tag: String::new(),
+        });
+    }
+
+    ParseOutcome {
+        nodes,
+        errors,
+        total,
+        duplicates,
+    }
+}
+
 fn decode_subscription_body(body: &str) -> String {
     let trimmed = body.trim();
     if trimmed.is_empty() {
@@ -103,7 +227,8 @@ fn decode_subscription_body(body: &str) -> String {
         return trimmed.to_string();
     }
     if let Some(decoded) = decode_base64_string(trimmed) {
-        if decoded.contains("://") {
+        // Some providers hand out base64-wrapped Clash YAML.
+        if decoded.contains("://") || looks_like_clash_yaml(&decoded) {
             return decoded;
         }
     }
@@ -1107,5 +1232,46 @@ mod tests {
         assert_eq!(outcome.nodes.len(), 1);
         assert_eq!(outcome.duplicates, 1);
         assert_eq!(outcome.total, 2);
+    }
+
+    #[test]
+    fn parses_clash_yaml_subscription() {
+        let body = r#"
+port: 7890
+proxies:
+  - name: "🇭🇰 HK 01"
+    type: trojan
+    server: hk.example.com
+    port: 443
+    password: secret
+    sni: hk.example.com
+  - name: "US 02"
+    type: ss
+    server: us.example.com
+    port: 8388
+    cipher: aes-256-gcm
+    password: pass
+  - name: "broken"
+    type: vless
+    server: ""
+    port: 443
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies: ["🇭🇰 HK 01", "US 02"]
+"#;
+        let outcome = parse_subscription(body, "sub-yaml");
+        assert_eq!(outcome.nodes.len(), 2);
+        assert_eq!(outcome.total, 3);
+        assert_eq!(outcome.duplicates, 0);
+        let trojan = &outcome.nodes[0];
+        assert_eq!(trojan.protocol, Protocol::Trojan);
+        assert_eq!(trojan.server, "hk.example.com");
+        assert_eq!(trojan.port, 443);
+        assert_eq!(trojan.name, "🇭🇰 HK 01");
+        let clash = trojan.clash.as_ref().unwrap();
+        assert_eq!(clash["password"], "secret");
+        assert_eq!(outcome.errors.get("yaml-missing"), Some(&1));
+        assert_eq!(outcome.nodes[1].protocol, Protocol::Shadowsocks);
     }
 }

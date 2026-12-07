@@ -211,6 +211,40 @@ pub fn country_from_name(name: &str) -> Option<String> {
     None
 }
 
+/// Parses the "current exit" probe response. Accepts JSON endpoints
+/// (`clientIp` / `ip` / `origin`) and Cloudflare's plain `key=value` trace,
+/// which is far more reliable through free nodes than `speed.cloudflare.com`
+/// (that one answers 403 `{}` on many of them).
+pub fn parse_exit_info(text: &str) -> Option<(String, Option<String>)> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(text) {
+        for key in ["clientIp", "clientIP", "ip", "client_ip", "query", "origin"] {
+            if let Some(raw) = value.get(key).and_then(|entry| entry.as_str()) {
+                let first = raw.split(',').next().unwrap_or("").trim();
+                if !first.is_empty() {
+                    return Some((first.to_string(), None));
+                }
+            }
+        }
+    }
+    let mut ip = None;
+    let mut loc = None;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(value) = trimmed.strip_prefix("ip=") {
+            let value = value.trim();
+            if !value.is_empty() {
+                ip = Some(value.to_string());
+            }
+        } else if let Some(value) = trimmed.strip_prefix("loc=") {
+            let value = value.trim();
+            if !value.is_empty() {
+                loc = Some(value.to_string());
+            }
+        }
+    }
+    ip.map(|value| (value, loc))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,5 +273,23 @@ mod tests {
         assert_eq!(country_from_name("🇺🇸 US_2"), Some("US".to_string()));
         assert_eq!(country_from_name("日本 东京 01"), Some("JP".to_string()));
         assert_eq!(country_from_name("HK_93 | 114KB/s"), Some("HK".to_string()));
+    }
+
+    #[test]
+    fn parses_exit_info_from_json_and_trace() {
+        assert_eq!(
+            parse_exit_info(r#"{"clientIp":"200.181.82.226"}"#),
+            Some(("200.181.82.226".to_string(), None))
+        );
+        assert_eq!(
+            parse_exit_info(r#"{"origin":"1.2.3.4, 5.6.7.8"}"#),
+            Some(("1.2.3.4".to_string(), None))
+        );
+        let trace = "fl=582f196\nh=www.cloudflare.com\nip=200.181.82.226\nts=1\nloc=HK\n";
+        assert_eq!(
+            parse_exit_info(trace),
+            Some(("200.181.82.226".to_string(), Some("HK".to_string())))
+        );
+        assert_eq!(parse_exit_info("{}"), None);
     }
 }

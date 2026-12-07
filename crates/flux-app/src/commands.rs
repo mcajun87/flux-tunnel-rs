@@ -84,7 +84,7 @@ fn node_dto(node: &Node) -> NodeDto {
     }
 }
 
-fn matches(node: &Node, query: &NodeQuery, needle: &str) -> bool {
+fn matches(node: &Node, query: &NodeQuery, needle: &str, tested: &HashSet<u64>) -> bool {
     if !query.protocol.is_empty() && node.protocol.as_str() != query.protocol {
         return false;
     }
@@ -94,6 +94,10 @@ fn matches(node: &Node, query: &NodeQuery, needle: &str) -> bool {
     if query.favorites_only && !node.favorite {
         return false;
     }
+    // A failed test stores `latency_ms = None`, so "dead" cannot be recognised
+    // from the latency alone: `tested_ids` is what separates a dead node from
+    // a node that was never measured.
+    let was_tested = tested.contains(&node.id);
     match query.status.as_str() {
         "alive" => {
             if node.latency_ms.unwrap_or(0) == 0 {
@@ -101,12 +105,12 @@ fn matches(node: &Node, query: &NodeQuery, needle: &str) -> bool {
             }
         }
         "dead" => {
-            if node.latency_ms != Some(0) {
+            if node.latency_ms.is_some() || !was_tested {
                 return false;
             }
         }
         "untested" => {
-            if node.latency_ms.is_some() {
+            if node.latency_ms.is_some() || was_tested {
                 return false;
             }
         }
@@ -166,7 +170,7 @@ pub async fn query_nodes(
     let mut filtered: Vec<&Node> = store
         .nodes
         .iter()
-        .filter(|node| matches(node, &query, &needle))
+        .filter(|node| matches(node, &query, &needle, &store.tested_ids))
         .collect();
     match query.sort.as_str() {
         "name" => filtered.sort_by(|a, b| {
@@ -230,7 +234,7 @@ pub async fn node_ids(state: State<'_, AppState>, query: NodeQuery) -> Result<Ve
     Ok(store
         .nodes
         .iter()
-        .filter(|node| matches(node, &query, &needle))
+        .filter(|node| matches(node, &query, &needle, &store.tested_ids))
         .take(limit)
         .map(|node| node.id)
         .collect())
@@ -254,9 +258,67 @@ pub async fn get_node_detail(
     }))
 }
 
+/// Asks the configured endpoint, through the running mixed port, which IP the
+/// node actually exits from - the same idea as v2rayN's "current connection
+/// info". The node's server address is not the exit address in general.
 #[tauri::command]
-pub async fn select_node(app: AppHandle, state: State<'_, AppState>, id: u64) -> Result<(), String> {
-    let supported = {
+pub async fn fetch_exit_info(app: AppHandle, state: State<'_, AppState>) -> Result<Value, String> {
+    let info = engine::engine_info(&app).await;
+    if info.status != engine::EngineStatus::Running {
+        return Err("请先连接引擎".to_string());
+    }
+    let (url, port) = {
+        let store = state.store.read().await;
+        (
+            store.settings.current_info_url.trim().to_string(),
+            store.settings.mixed_port,
+        )
+    };
+    if url.is_empty() {
+        return Err("未配置当前连接信息测试网址".to_string());
+    }
+    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{port}"))
+        .map_err(|error| format!("代理配置无效: {error}"))?;
+    let client = reqwest::Client::builder()
+        .user_agent("FluxTunnel/0.1")
+        .proxy(proxy)
+        .timeout(std::time::Duration::from_secs(15))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let started = std::time::Instant::now();
+    let response = client
+        .get(&url)
+        .send()
+        .await
+        .map_err(|error| format!("出口信息请求失败: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("出口信息接口返回 HTTP {}", response.status()));
+    }
+    let body = response.text().await.map_err(|error| error.to_string())?;
+    let (ip, loc) = flux_core::util::parse_exit_info(&body)
+        .ok_or_else(|| "响应里没有找到 IP 字段".to_string())?;
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    state.push_log(
+        &app,
+        "info",
+        format!(
+            "当前出口 IP：{}{}（{} ms，经节点出口，来源 {}）",
+            ip,
+            loc.as_deref().map(|loc| format!(" · {loc}")).unwrap_or_default(),
+            elapsed_ms,
+            url
+        ),
+    );
+    Ok(json!({
+        "ip": ip,
+        "loc": loc,
+        "url": url,
+        "elapsed_ms": elapsed_ms,
+    }))
+}
+
+#[tauri::command]
+pub async fn select_node(app: AppHandle, state: State<'_, AppState>, id: u64) -> Result<(), String> {    let supported = {
         let store = state.store.read().await;
         store
             .nodes
@@ -321,6 +383,10 @@ pub async fn test_delays(
         return Err("已有测速任务正在运行".to_string());
     }
     state.cancel_tests.store(false, AtomicOrdering::SeqCst);
+    if let Ok(mut batch) = state.last_test_batch.lock() {
+        batch.clear();
+        batch.extend(ids.iter().copied());
+    }
     if requested > ids.len() {
         state.push_log(
             &app,
@@ -464,10 +530,18 @@ pub async fn auto_select_fastest(
     state: State<'_, AppState>,
 ) -> Result<Option<u64>, String> {
     let best = {
+        let batch = state
+            .last_test_batch
+            .lock()
+            .map(|batch| batch.clone())
+            .unwrap_or_default();
         let store = state.store.read().await;
         store
             .nodes
             .iter()
+            // Rank only the batch that was just measured; old latency values
+            // from earlier runs are stale and would pick an already-dead node.
+            .filter(|node| batch.is_empty() || batch.contains(&node.id))
             .filter(|node| node.supported())
             .filter_map(|node| node.latency_ms.filter(|latency| *latency > 0).map(|latency| (node.id, latency)))
             .min_by_key(|(_, latency)| *latency)

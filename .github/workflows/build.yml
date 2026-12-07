@@ -69,9 +69,9 @@ jobs:
           $exe = Get-ChildItem -Path "target/release/bundle/nsis","crates/flux-app/target/release/bundle/nsis" -Filter *.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
-          gh release view v0.1.3 2>$null | Out-Null
+          gh release view v0.1.4 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create v0.1.3 $exe.FullName --title "FluxTunnel 0.1.3" --notes "Bug fixes: system proxy is only restored when FluxTunnel turned it on (no longer wipes a client already using 127.0.0.1:10808), engine crash watchdog, orphan engine cleanup, single-engine start guard, log rotation at 8 MB, subscription refresh keeps unchanged nodes, user rules now run before GEOIP,CN, cancel button for speed tests, tested-node counter fix, startup log replay."
+            gh release create v0.1.4 $exe.FullName --title "FluxTunnel 0.1.4" --notes "New: Clash/mihomo YAML subscriptions (plain or base64) are parsed with the full proxy map, current exit IP badge now uses Cloudflare cdn-cgi/trace and shows IP + country, subscriptions report the nodes they own instead of only newly added ones (shared nodes move to the refreshed subscription), 'fastest node' ranks only the batch just tested. Fixed: 'unavailable' filter never matched (failed tests store no latency), failed nodes no longer show 0 ms, node list changes now prompt an engine restart."
           } else {
-            gh release upload v0.1.3 $exe.FullName --clobber
+            gh release upload v0.1.4 $exe.FullName --clobber
           }

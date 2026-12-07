@@ -171,6 +171,8 @@ pub struct Settings {
     pub test_url: String,
     pub test_timeout_ms: u64,
     pub test_concurrency: usize,
+    /// Endpoint used to show the real exit IP of the selected node.
+    pub current_info_url: String,
     /// 0 = load every parsed node into the engine.
     pub max_engine_nodes: usize,
     /// dark | light
@@ -202,6 +204,7 @@ impl Default for Settings {
             test_url: "https://www.gstatic.com/generate_204".to_string(),
             test_timeout_ms: 5000,
             test_concurrency: 32,
+            current_info_url: "https://www.cloudflare.com/cdn-cgi/trace".to_string(),
             max_engine_nodes: 0,
             theme: "dark".to_string(),
             language: "zh".to_string(),

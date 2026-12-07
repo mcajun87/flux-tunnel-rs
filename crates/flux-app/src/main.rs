@@ -136,6 +136,7 @@ fn main() {
             commands::node_ids,
             commands::get_node_detail,
             commands::select_node,
+            commands::fetch_exit_info,
             commands::set_favorite,
             commands::test_delays,
             commands::cancel_tests,

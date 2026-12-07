@@ -103,6 +103,7 @@
                   <span id="home-node-addr">--</span>
                   <span class="badge ghost" id="home-node-proto">—</span>
                   <span class="latency-pill" id="home-node-latency">未测速</span>
+                  <span class="badge ghost" id="home-exit-ip" style="cursor:pointer" title="点击刷新出口 IP">出口 IP --</span>
                 </div>
                 <div class="hero-actions">
                   <button class="btn primary" id="connect-btn">
@@ -334,6 +335,7 @@
                 <div class="form-row"><label>测速地址</label><input class="input" id="set-test-url" /></div>
                 <div class="form-row"><label>测速超时 (ms)</label><input class="input" id="set-test-timeout" type="number" min="1000" max="20000" /></div>
                 <div class="form-row"><label>并发数</label><input class="input" id="set-test-concurrency" type="number" min="1" max="64" /></div>
+                <div class="form-row"><label>当前连接信息网址</label><input class="input" id="set-info-url" placeholder="https://www.cloudflare.com/cdn-cgi/trace" /></div>
                 <div class="form-row"><label>引擎加载上限</label><input class="input" id="set-max-nodes" type="number" min="0" placeholder="0 表示全部加载" /></div>
                 <div class="form-hint">加载 2 万+ 节点时首次启动约需 30–60 秒；设置上限可加快启动。</div>
               </div>

@@ -13,7 +13,9 @@ use crate::model::Node;
 pub struct MergeReport {
     /// Nodes taken from the new parse.
     pub added: usize,
-    /// New nodes dropped because another subscription already holds them.
+    /// Nodes whose content already existed under another subscription. The
+    /// stored copy is moved to this subscription instead of being skipped, so
+    /// every subscription reports its real node count.
     pub duplicates: usize,
     /// Nodes that were already in this subscription and came back unchanged.
     pub kept: usize,
@@ -39,9 +41,18 @@ pub fn merge_subscription_nodes(
     nodes.retain(|node| node.subscription_id != subscription_id);
     report.removed = before - nodes.len();
 
-    let existing_ids: HashSet<u64> = nodes.iter().map(|node| node.id).collect();
+    let existing_index: HashMap<u64, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(index, node)| (node.id, index))
+        .collect();
     for mut node in parsed {
-        if existing_ids.contains(&node.id) {
+        if let Some(&index) = existing_index.get(&node.id) {
+            // Same content already stored under another subscription: move the
+            // single copy here instead of skipping it, otherwise the refreshed
+            // subscription would report 0 nodes and the old one would keep
+            // showing nodes that only exist in the new parse.
+            nodes[index].subscription_id = subscription_id.to_string();
             report.duplicates += 1;
             continue;
         }
@@ -117,11 +128,13 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_across_subscriptions_is_skipped() {
+    fn duplicate_across_subscriptions_moves_ownership() {
         let mut nodes = vec![node(5, "sub-b", "shared")];
         let report =
             merge_subscription_nodes(&mut nodes, "sub-a", vec![node(5, "sub-a", "shared")], &HashSet::new());
-        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes.len(), 1, "a content duplicate must not duplicate storage");
+        assert_eq!(nodes[0].subscription_id, "sub-a", "ownership follows the refresh");
         assert_eq!(report.duplicates, 1);
+        assert_eq!(report.added, 0);
     }
 }

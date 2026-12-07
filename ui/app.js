@@ -146,6 +146,7 @@ async function init() {
   await refreshState();
   await refreshSelected(true);
   renderAll();
+  refreshExitInfo().catch(() => {});
   await setupEvents();
   setInterval(() => {
     if (!app.settingsDirty) refreshState().catch(() => {});
@@ -179,6 +180,24 @@ async function refreshSelected(force = false) {
     app.selectedDetailId = id;
   } catch {
     app.selected = null;
+  }
+}
+
+async function refreshExitInfo() {
+  const element = $("#home-exit-ip");
+  if (!element) return;
+  if (!engineRunning()) {
+    element.textContent = "出口 IP --";
+    return;
+  }
+  element.textContent = "出口 IP 查询中…";
+  try {
+    const info = await invoke("fetch_exit_info");
+    element.textContent = info.loc ? `出口 IP ${info.ip} · ${info.loc}` : `出口 IP ${info.ip}`;
+    element.title = `${info.url} · ${info.elapsed_ms} ms（点击刷新）`;
+  } catch (error) {
+    element.textContent = "出口 IP 获取失败";
+    element.title = String(error);
   }
 }
 
@@ -338,6 +357,7 @@ function renderSettings() {
   $("#set-test-url").value = s.test_url;
   $("#set-test-timeout").value = s.test_timeout_ms;
   $("#set-test-concurrency").value = s.test_concurrency;
+  $("#set-info-url").value = s.current_info_url || "";
   $("#set-max-nodes").value = s.max_engine_nodes || 0;
   $("#set-theme").value = s.theme || "dark";
   $("#set-auto-connect").checked = !!s.auto_connect;
@@ -402,6 +422,7 @@ function bindHome() {
   $("#connect-btn").addEventListener("click", toggleEngine);
   $("#top-toggle").addEventListener("click", toggleEngine);
   $("#quick-test").addEventListener("click", testAndSelectFastest);
+  $("#home-exit-ip").addEventListener("click", refreshExitInfo);
   $("#quick-update").addEventListener("click", refreshAllSubscriptions);
   $("#quick-restart").addEventListener("click", restartEngine);
   $("#quick-export").addEventListener("click", exportConfig);
@@ -490,9 +511,18 @@ async function testAndSelectFastest() {
     toast("请先连接引擎", "warn");
     return;
   }
-  toast("正在测速前 200 个节点并自动选择最快…", "warn", 3000);
+  // Prefer the list the user is actually looking at (respects search / filter);
+  // fall back to the first nodes of the store when the node list is not loaded.
+  const visible = [...app.nodeList.visible()].slice(0, 500).map((node) => node.id);
+  toast(
+    visible.length
+      ? `正在测速当前列表前 ${visible.length} 个节点并自动选择最快…`
+      : "正在测速前 200 个节点并自动选择最快…",
+    "warn",
+    3000,
+  );
   try {
-    const ids = await invoke("node_ids", { query: { limit: 200 } });
+    const ids = visible.length ? visible : await invoke("node_ids", { query: { limit: 200 } });
     app.autoSelectAfterTest = true;
     await startTests(ids);
   } catch (error) {
@@ -509,6 +539,7 @@ async function refreshAllSubscriptions() {
     toast(`订阅更新完成，共 ${fmtNum(total)} 个节点`, "success");
     await refreshState();
     app.nodeList?.reload();
+    markRestartNeeded("订阅已更新，重启引擎后新的节点列表才会生效。");
   } catch (error) {
     toast(String(error), "error");
   }
@@ -521,8 +552,18 @@ async function restartEngine() {
     await refreshState();
     toast("引擎已重启", "success");
   } catch (error) {
-    toast(String(error), "error");
+    toast(String(error), "error", 5000);
   }
+}
+
+// Node list changed (subscription refreshed / imported / deleted): the running
+// engine still holds the previous configuration, so advertise a restart.
+function markRestartNeeded(message) {
+  if (!engineRunning()) return;
+  const banner = $("#restart-banner");
+  const label = banner?.querySelector("span");
+  if (label && message) label.textContent = message;
+  banner?.classList.remove("hidden");
 }
 
 async function exportConfig() {
@@ -586,6 +627,12 @@ class NodeList {
 
   ensureLoaded() {
     if (!this.loaded) this.reload();
+  }
+
+  // Rows currently held client-side for this list (respects search and filters
+  // as applied by the last query).
+  visible() {
+    return [...this.cache.values()].filter(Boolean);
   }
 
   reload() {
@@ -715,6 +762,7 @@ class NodeList {
       await refreshSelected(true);
       renderHome();
       this.render();
+      refreshExitInfo();
       toast(`已选择 ${app.selected?.name || "节点"}`, "success", 1800);
     } catch (error) {
       toast(String(error), "error");
@@ -813,6 +861,7 @@ function bindSubscriptions() {
       toast(`导入完成：${fmtNum(report.node_count)} 个节点`, "success");
       await refreshState();
       app.nodeList?.reload();
+      markRestartNeeded("已导入新节点，重启引擎后才会加载到代理内核。");
     } catch (error) {
       toast(String(error), "error", 6000);
     }
@@ -833,6 +882,7 @@ function bindSubscriptions() {
         toast(`更新完成：${fmtNum(report.node_count)} 个节点`, "success");
         await refreshState();
         app.nodeList?.reload();
+        markRestartNeeded("订阅内容已变化，重启引擎后新的节点列表才会生效。");
       } catch (error) {
         toast(String(error), "error", 6000);
       } finally {
@@ -856,6 +906,7 @@ function bindSubscriptions() {
         toast("订阅已删除", "success");
         await refreshState();
         app.nodeList?.reload();
+        markRestartNeeded("节点列表已变化，重启引擎后代理内核才会同步。");
       } catch (error) {
         toast(String(error), "error");
       }
@@ -961,7 +1012,7 @@ function markSettingsDirty() {
 
 function bindSettings() {
   $$(
-    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-dns,#set-engine-path,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-close-tray,#set-sub-interval"
+    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-dns,#set-engine-path,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-close-tray,#set-sub-interval"
   ).forEach((element) => {
     element.addEventListener("input", markSettingsDirty);
     element.addEventListener("change", markSettingsDirty);
@@ -985,6 +1036,7 @@ function bindSettings() {
       test_url: $("#set-test-url").value.trim(),
       test_timeout_ms: Number($("#set-test-timeout").value) || 5000,
       test_concurrency: Number($("#set-test-concurrency").value) || 16,
+      current_info_url: $("#set-info-url").value.trim() || "https://www.cloudflare.com/cdn-cgi/trace",
       max_engine_nodes: Math.max(0, Number($("#set-max-nodes").value) || 0),
       theme: $("#set-theme").value,
       auto_connect: $("#set-auto-connect").checked,
@@ -1144,6 +1196,7 @@ async function setupEvents() {
     if (event.payload.status === "running") {
       await refreshState();
       app.nodeList?.reload();
+      refreshExitInfo();
     }
   });
 
@@ -1163,11 +1216,11 @@ async function setupEvents() {
     updateTestProgress();
     for (const node of app.nodeList.cache.values()) {
       if (node.id === payload.id) {
-        node.latency_ms = payload.ok ? payload.latency : 0;
+        node.latency_ms = payload.ok ? payload.latency : null;
       }
     }
     if (app.selected?.id === payload.id) {
-      app.selected.latency_ms = payload.ok ? payload.latency : 0;
+      app.selected.latency_ms = payload.ok ? payload.latency : null;
       renderHome();
     }
     if (app.page === "proxies") app.nodeList.queueRender();
