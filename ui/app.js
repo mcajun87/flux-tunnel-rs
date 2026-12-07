@@ -352,9 +352,10 @@ function renderAbout() {
   if (!state) return;
   $("#app-version").textContent = `FluxTunnel v${state.version}`;
   $("#about-version").textContent = state.version;
+  const engineName = state.engine?.engine_name || "mihomo";
   $("#about-engine").textContent = state.engine?.version
-    ? `clash-rs ${state.engine.version}`
-    : "clash-rs（未连接）";
+    ? `${engineName} ${state.engine.version}`
+    : `${engineName}（未连接）`;
   $("#about-data").textContent = state.data_dir || "--";
 }
 

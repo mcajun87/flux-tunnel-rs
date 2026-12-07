@@ -28,6 +28,7 @@ pub struct EngineInfo {
     pub current: Option<u64>,
     pub error: Option<String>,
     pub version: Option<String>,
+    pub engine_name: Option<String>,
     pub pid: Option<u32>,
     pub started_at: Option<i64>,
     pub node_count: usize,
@@ -45,6 +46,7 @@ pub struct EngineManager {
     pub started_at: Option<i64>,
     pub engine_path: Option<PathBuf>,
     pub version: Option<String>,
+    pub engine_name: Option<String>,
     pub pid: Option<u32>,
 }
 
@@ -62,6 +64,7 @@ impl EngineManager {
             started_at: None,
             engine_path: None,
             version: None,
+            engine_name: None,
             pid: None,
         }
     }
@@ -74,6 +77,7 @@ impl EngineManager {
             current: self.current,
             error: self.error.clone(),
             version: self.version.clone(),
+            engine_name: self.engine_name.clone(),
             pid: self.pid,
             started_at: self.started_at,
             node_count: self.names.len(),
@@ -228,6 +232,11 @@ pub async fn start_engine(app: AppHandle) -> Result<(), String> {
         engine.secret = secret;
         engine.started_at = Some(now_ts());
         engine.engine_path = Some(engine_path.clone());
+        engine.engine_name = engine_path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(|stem| if is_mihomo { "mihomo" } else { stem }.to_string())
+            .or_else(|| Some("mihomo".to_string()));
         engine.version = None;
         engine.pid = pid;
         state
