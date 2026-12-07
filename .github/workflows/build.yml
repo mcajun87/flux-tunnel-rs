@@ -247,7 +247,7 @@ jobs:
               echo "::error::$f is only ${size} bytes"
               exit 1
             fi
-            java -jar uber-apk-signer.jar --apks "$f" -y >/dev/null
+            java -jar "$GITHUB_WORKSPACE/uber-apk-signer.jar" --apks "$f" -y >/dev/null
             echo "$f: ${size} bytes, signature verified"
           done
           sha256sum *.apk > SHA256SUMS.txt
