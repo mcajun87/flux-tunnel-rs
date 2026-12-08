@@ -79,9 +79,13 @@ jobs:
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
           $notes = @(
-            "## 0.1.6",
+            "## 0.1.7",
             "",
-            "### 新增",
+            "### 修复",
+"- **下载测速不再给出假速度**：节点失效时 mihomo 会返回 502 或几百字节的错误页，旧逻辑会把这几百字节算成几十 B/s 写进节点。现在非 2xx 响应、或 6 秒内不足 16 KB 的下载一律判为失败，界面回落“未测速”。",
+"- 「测延迟+速度」已在真机跑通：先并发测延迟，再对延迟最优的 8 个节点经混合端口做真实下载，测完还原原节点，还原确认生效。",
+"",
+"### 新增",
             "- **测速双模式**：节点页新增「测延迟+速度」，先并发测延迟，再对延迟最优的 8 个节点经本地混合端口做真实下载测速，测完自动还原你原来用的节点；「测速当前列表」仍是纯延迟。",
             "- **订阅直连 / 走代理更新**：订阅页新增「全部·直连更新」「全部·代理更新」，每个订阅卡片新增「代理更新」。走代理时请求经 127.0.0.1 混合端口发出，适合订阅站在直连不可达的环境。",
             "- **路由预设三档**：V4-绕过大陆（Whitelist，原行为）/ V4-黑名单（Blacklist，只代理规则点名的域名）/ V4-全局（Global，除内网与回环外全走代理）。",
@@ -102,13 +106,13 @@ jobs:
             "- 下载测速会依次切换代理组，期间正在使用的连接会有短暂抖动，测完自动还原。",
             "- Android 包基于官方 FlClash APK 重打包并把应用显示名改为 FluxTunnel，包内 applicationId 仍为 com.follow.clash。"
           ) -join "`n"
-          $tag = "v0.1.6"
+          $tag = "v0.1.7"
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.6 — Windows + Android" --notes $notes
+            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.7 — Windows + Android" --notes $notes
           } else {
             gh release upload $tag $exe.FullName --clobber
-            gh release edit $tag --title "FluxTunnel 0.1.6 — Windows + Android" --notes $notes
+            gh release edit $tag --title "FluxTunnel 0.1.7 — Windows + Android" --notes $notes
           }
 
   android:

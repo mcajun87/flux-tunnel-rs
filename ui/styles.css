@@ -516,6 +516,16 @@ body[data-theme="light"] .btn.primary {
   background: rgba(248, 113, 113, 0.07);
 }
 
+.node-speed {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.node-speed.fast {
+  color: #4ade80;
+}
+
 /* ------------------------------------------------------------------ */
 /* home                                                               */
 /* ------------------------------------------------------------------ */
@@ -898,7 +908,7 @@ body[data-theme="light"] .hero-visual {
 
 .list-head {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 96px 168px 82px 34px;
+  grid-template-columns: 28px minmax(0, 1fr) 96px 168px 96px 84px 34px;
   gap: 10px;
   padding: 8px 16px;
   font-size: 10px;
@@ -936,7 +946,7 @@ body[data-theme="light"] .hero-visual {
   right: 0;
   height: var(--row);
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 96px 168px 82px 34px;
+  grid-template-columns: 28px minmax(0, 1fr) 96px 168px 96px 84px 34px;
   align-items: center;
   gap: 10px;
   padding: 0 16px;
@@ -1708,7 +1718,7 @@ body[data-theme="light"] .hero-visual {
   }
   .list-head,
   .node-row {
-    grid-template-columns: 24px minmax(0, 1fr) 74px 70px 30px;
+    grid-template-columns: 24px minmax(0, 1fr) 74px 86px 78px 30px;
   }
   .node-addr,
   .list-head span:nth-child(4) {

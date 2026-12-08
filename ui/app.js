@@ -85,6 +85,13 @@ function latencyText(ms) {
   return `${ms} ms`;
 }
 
+function speedText(bps) {
+  if (!bps || bps <= 0) return "";
+  if (bps >= 1024 * 1024) return `${(bps / 1024 / 1024).toFixed(1)} MB/s`;
+  if (bps >= 1024) return `${Math.round(bps / 1024)} KB/s`;
+  return `${Math.round(bps)} B/s`;
+}
+
 function protoLabel(protocol) {
   const map = {
     vless: "VLESS",
@@ -827,6 +834,7 @@ class NodeList {
         <div><span class="proto ${node.protocol}">${protoLabel(node.protocol)}</span></div>
         <div class="node-addr">${escapeHtml(node.server)}:${node.port}</div>
         <div><span class="latency-pill ${latencyClassValue}">${latency}</span></div>
+        <div><span class="node-speed ${node.speed_bps >= 1024 * 1024 ? "fast" : ""}">${speedText(node.speed_bps)}</span></div>
         <div><button class="star ${node.favorite ? "on" : ""}" data-action="favorite" data-id="${node.id}" title="收藏">${node.favorite ? "★" : "☆"}</button></div>
       </div>`;
   }

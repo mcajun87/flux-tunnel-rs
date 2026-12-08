@@ -595,6 +595,10 @@ async fn record_delay(
 /// How many nodes get a real download test after the latency pass.
 const SPEED_BATCH: usize = 8;
 
+/// Below this many bytes in the measurement window the "download" is an error
+/// page or a stalled handshake, not throughput, so no speed is recorded.
+const SPEED_MIN_BYTES: u64 = 16 * 1024;
+
 /// Latency-pass survivors that can actually be dialed through the mihomo
 /// listener, ordered by latency. Xray-backed nodes are skipped: switching the
 /// mixed port does not re-route that sidecar, so a download through it would
@@ -706,8 +710,9 @@ async fn speed_probe(
         tokio::time::sleep(std::time::Duration::from_millis(250)).await;
 
         let started = std::time::Instant::now();
-        let bytes = match downstream.get(url).send().await {
+        let (bytes, status_ok) = match downstream.get(url).send().await {
             Ok(response) => {
+                let status_ok = response.status().is_success();
                 let mut response = response;
                 let mut total = 0u64;
                 loop {
@@ -724,12 +729,18 @@ async fn speed_probe(
                         _ => break,
                     }
                 }
-                total
+                (total, status_ok)
             }
-            Err(_) => 0,
+            Err(error) => {
+                state.push_log(app, "warn", format!("下载测速失败 {name}: {error}"));
+                (0u64, false)
+            }
         };
         let elapsed = started.elapsed().as_secs_f64().max(0.001);
-        let bps = if bytes == 0 {
+        // A dead node behind the proxy answers with 502 or a tiny error page;
+        // without the guards below that handful of bytes reads as a raw
+        // byte-per-second figure that looks like a real measurement.
+        let bps = if !status_ok || bytes < SPEED_MIN_BYTES {
             None
         } else {
             Some((bytes as f64 / elapsed) as u64)
