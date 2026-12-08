@@ -20,6 +20,18 @@ jobs:
           java -jar apktool.jar --version
           java -jar uber-apk-signer.jar -v
 
+      - name: Prepare signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::error::ANDROID_KEYSTORE_B64 secret is not set"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > flux.keystore
+          echo "keystore: loaded from ANDROID_KEYSTORE_B64"
+
 
       - name: Repack and sign APKs
         env:
