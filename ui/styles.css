@@ -2493,3 +2493,44 @@ body[data-theme="dark"] .app-wall-mask {
   display: grid;
   place-items: center;
 }
+
+.node-row > div.cell-latency,
+.node-row > div.cell-speed {
+  display: flex;
+  justify-content: flex-start;
+}
+.list-head span:nth-child(4),
+.list-head span:nth-child(5) {
+  text-align: left;
+}
+.list-head {
+  font-weight: 600;
+}
+.node-row .cell-latency .latency-pill {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.node-row .cell-speed .node-speed {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+body[data-theme="light"] .node-row .latency-pill.good {
+  color: #16a34a;
+}
+body[data-theme="light"] .node-row .latency-pill.medium {
+  color: #d97706;
+}
+body[data-theme="light"] .node-row .latency-pill.bad {
+  color: #dc2626;
+}
+body[data-theme="light"] .node-row .node-speed.fast {
+  color: #16a34a;
+}
+body[data-theme="dark"] .node-row .node-speed.fast {
+  color: #4ade80;
+}
