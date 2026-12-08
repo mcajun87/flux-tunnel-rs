@@ -230,7 +230,13 @@ pub async fn query_nodes(
 pub async fn node_ids(state: State<'_, AppState>, query: NodeQuery) -> Result<Vec<u64>, String> {
     let store = state.store.read().await;
     let needle = query.search.trim().to_lowercase();
-    let limit = if query.limit == 0 { 500 } else { query.limit.min(2000) };
+    // limit == 0 means "no cap": the UI uses it to run a full sweep over every
+    // node in the store (v2rayN-style), so do not truncate that request.
+    let limit = if query.limit == 0 {
+        usize::MAX
+    } else {
+        query.limit.min(5000)
+    };
     Ok(store
         .nodes
         .iter()
@@ -376,7 +382,7 @@ pub async fn test_delays(
     let ids: Vec<u64> = ids
         .into_iter()
         .filter(|id| seen.insert(*id))
-        .take(2000)
+        .take(MAX_TEST_BATCH)
         .collect();
     if ids.is_empty() {
         return Err("没有可测速的节点".to_string());
@@ -594,6 +600,11 @@ async fn record_delay(
 
 /// How many nodes get a real download test after the latency pass.
 const SPEED_BATCH: usize = 8;
+
+/// Upper bound for one latency sweep. Deliberately far above the old 2000 so a
+/// v2rayN-style "test everything" sweep covers the whole subscription set; the
+/// semaphore (<= 64 concurrent) still keeps the engine from being flooded.
+const MAX_TEST_BATCH: usize = 50_000;
 
 /// Below this many bytes in the measurement window the "download" is an error
 /// page or a stalled handshake, not throughput, so no speed is recorded.

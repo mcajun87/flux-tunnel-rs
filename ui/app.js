@@ -911,6 +911,32 @@ function bindProxyToolbar() {
     startTests(ids, "speed");
   });
   $("#test-fastest").addEventListener("click", testAndSelectFastest);
+  $("#test-all").addEventListener("click", async () => {
+    if (app.testing) {
+      toast("正在测速中，请稍候", "warn");
+      return;
+    }
+    if (!engineRunning()) {
+      toast("请先连接引擎再测速", "warn");
+      return;
+    }
+    try {
+      // limit 0 = every node in the store, no 200 / 500 cap.
+      const ids = await invoke("node_ids", { query: { limit: 0 } });
+      if (!ids.length) {
+        toast("没有可测速的节点", "warn");
+        return;
+      }
+      toast(
+        `全量测速：${ids.length} 个节点（耗时取决于设置里的并发数，可点「取消测速」中断）`,
+        "warn",
+        4000,
+      );
+      await startTests(ids, "latency");
+    } catch (error) {
+      toast(String(error), "error");
+    }
+  });
   $("#test-cancel").addEventListener("click", async () => {
     try {
       await invoke("cancel_tests");

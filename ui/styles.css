@@ -46,6 +46,14 @@ body[data-theme="light"] {
   --shadow: 0 16px 36px rgba(15, 40, 60, 0.08);
 }
 
+@font-face {
+  font-family: "Noto Sans SC";
+  src: url("fonts/NotoSansSC-VF.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -59,7 +67,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, -apple-system, sans-serif;
+  font-family: "Noto Sans SC", "Microsoft YaHei UI", "Segoe UI", "PingFang SC", system-ui, -apple-system, sans-serif;
   font-size: 13.5px;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;

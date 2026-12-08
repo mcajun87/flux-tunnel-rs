@@ -79,45 +79,30 @@ jobs:
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
           $notes = @(
-            "## 0.1.9",
-            "",
-            "### 签名",
-            "- Android 签名密钥已轮换：0.1.8 起用新密钥签名，已装 0.1.6 / 0.1.7 的需要先卸载再安装，否则无法覆盖升级。",
-            "- 本版代码与 0.1.7 完全相同，只为密钥轮换出的新包。",
-            "",
-            "### 修复",
-            "- **历史脏速度不再显示**：旧版本把失效节点返回的 502 错误页算成 6–37 B/s 写进 nodes.json，升级后这些假速度仍会留在列表里。0.1.9 起，低于 16 KB / 6 s 的速度一律视为无效，界面回落到「未测速」，自动选速也不会再拿这些数字当依据。",
-            "- **下载测速不再给出假速度**：节点失效时 mihomo 会返回 502 或几百字节的错误页，旧逻辑会把这几百字节算成几十 B/s 写进节点。现在非 2xx 响应、或 6 秒内不足 16 KB 的下载一律判为失败，界面回落「未测速」。",
-            "- 「测延迟+速度」已在真机跑通：先并发测延迟，再对延迟最优的 8 个节点经混合端口做真实下载，测完还原原节点，还原确认生效。",
+            "## 0.1.10",
             "",
             "### 新增",
-            "- **测速双模式**：节点页新增「测延迟+速度」，先并发测延迟，再对延迟最优的 8 个节点经本地混合端口做真实下载测速，测完自动还原你原来用的节点；「测速当前列表」仍是纯延迟。",
-            "- **订阅直连 / 走代理更新**：订阅页新增「全部·直连更新」「全部·代理更新」，每个订阅卡片新增「代理更新」。走代理时请求经 127.0.0.1 混合端口发出，适合订阅站在直连不可达的环境。",
-            "- **路由预设三档**：V4-绕过大陆（Whitelist，原行为）/ V4-黑名单（Blacklist，只代理规则点名的域名）/ V4-全局（Global，除内网与回环外全走代理）。",
-            "- **出站预解析三态**：关闭 / 解析后添加至 DNS Hosts（全部节点，最多 200 个、3 秒预算）/ 仅解析当前节点。",
-            "- **系统代理三态**：清除系统代理 / 自动配置系统代理 / 不改变系统代理，保存设置后立即生效。",
-            "- **本地崩溃取证**：开启后 panic 记录与调用栈写入数据目录的 crash/，不上传任何内容。",
-            "- **Android 与 Windows 同版本发布**：Android 产物统一命名为 FluxTunnel-<版本>-android-<abi>.apk，与安装包挂在同一个 Release。",
+            "- **全量测速**：节点页新增「测全部节点」，一次把订阅里的所有节点测一遍，不再受 200 / 500 上限限制。单批上限已从 2000 提到 50000，过程中可随时点「取消测速」中断，耗时取决于设置里的并发数（最高 64）。",
+            "",
+            "### 界面",
+            "- **字体换成思源黑体**：界面标题、正文、数字统一改用开源思源黑体 Noto Sans SC 可变字重（100–900），安装包内置 7559 字子集（约 2 MB），小字号比雅黑更清晰、粗体笔画更利落；未安装该字体的机器也能正常显示。",
             "",
             "### New (English)",
-            "- Combined latency + download-speed test on the node page (top 8 by latency, original node restored afterwards).",
-            "- Subscription refresh with optional via-proxy routing through the local mixed port, for both all and current.",
-            "- Three routing presets (whitelist / blacklist / global), three-state outbound pre-resolution, and a three-state system proxy switch.",
-            "- Opt-in local crash dumps under the app data directory.",
-            "- Android APKs are published under the same version and release as the Windows installer.",
+            "- Test-all-nodes sweep with a 50,000-node batch cap, interruptible at any time.",
+            "- UI font switched to open-source Noto Sans SC (variable weight, 7,559-glyph subset, ~2 MB bundled).",
             "",
             "### 说明",
-            "- 路由预设、预解析方式改动需要重启引擎；系统代理三态与崩溃取证立即生效。",
-            "- 下载测速会依次切换代理组，期间正在使用的连接会有短暂抖动，测完自动还原。",
+            "- 全量测速期间节点延迟逐条刷新，已建立的连接不受影响；下载速度测试仍只对延迟最优的 8 个节点进行。",
+            "- 字体随安装包内置，不依赖系统是否已安装思源黑体；Android 端字体在下一版跟进。",
             "- Android 包基于官方 FlClash APK 重打包并把应用显示名改为 FluxTunnel，包内 applicationId 仍为 com.follow.clash。"
           ) -join "`n"
-          $tag = "v0.1.9"
+          $tag = "v0.1.10"
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.9 — Windows + Android" --notes $notes
+            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.10 — Windows + Android" --notes $notes
           } else {
             gh release upload $tag $exe.FullName --clobber
-            gh release edit $tag --title "FluxTunnel 0.1.9 — Windows + Android" --notes $notes
+            gh release edit $tag --title "FluxTunnel 0.1.10 — Windows + Android" --notes $notes
           }
 
   android:
