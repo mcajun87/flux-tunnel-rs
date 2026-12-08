@@ -1086,8 +1086,9 @@ body[data-theme="dark"] .tone-red { background: #2a1c1c; }
   grid-template-columns: 34px minmax(0, 1fr) 74px 60px 56px 24px;
   gap: 8px;
   align-items: center;
-  padding: 9px 16px;
+  padding: 9px 25px 9px 16px;
   font-size: 11px;
+  font-weight: 600;
   letter-spacing: 0.4px;
   color: var(--muted-2);
   border-bottom: 1px solid var(--border-soft);
@@ -1096,7 +1097,7 @@ body[data-theme="dark"] .tone-red { background: #2a1c1c; }
 }
 .list-head span:nth-child(4),
 .list-head span:nth-child(5) {
-  text-align: right;
+  text-align: left;
 }
 
 .node-scroll {
@@ -2499,12 +2500,8 @@ body[data-theme="dark"] .app-wall-mask {
   display: flex;
   justify-content: flex-start;
 }
-.list-head span:nth-child(4),
-.list-head span:nth-child(5) {
-  text-align: left;
-}
-.list-head {
-  font-weight: 600;
+.node-scroll {
+  scrollbar-gutter: stable;
 }
 .node-row .cell-latency .latency-pill {
   padding: 0;
