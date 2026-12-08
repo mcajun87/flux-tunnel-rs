@@ -10,6 +10,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Prepare repack tools
+        run: |
+          set -euo pipefail
+          curl -fsSL -o apktool.jar \
+            https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
+          curl -fsSL -o uber-apk-signer.jar \
+            https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar
+          java -jar apktool.jar --version
+          java -jar uber-apk-signer.jar -v
+
+
       - name: Repack and sign APKs
         env:
           VERSION: ${{ steps.version.outputs.version }}
