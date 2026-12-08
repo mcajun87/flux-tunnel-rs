@@ -115,7 +115,7 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1 | tr -d '\r')
           if [ -z "$version" ]; then
             echo "::error::version not found in Cargo.toml"
             exit 1
