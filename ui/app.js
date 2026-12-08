@@ -1055,15 +1055,20 @@ function openNodeMenu(x, y, ids) {
   el.className = "ctx-menu";
   el.id = "node-ctx";
   el.innerHTML = `
-    <button data-act="activate">设为当前节点</button>
-    <button data-act="test">测试延迟</button>
-    <button data-act="speed">测试下载速度</button>
-    <div class="ctx-sep"></div>
+    <button data-act="activate">设为活动</button>
     <button data-act="copy">复制分享链接</button>
-    <button data-act="fav">收藏 / 取消收藏</button>
-    <button data-act="pin">置顶</button>
     <div class="ctx-sep"></div>
-    <button data-act="delete" class="danger">删除选中（${ids.length}）</button>`;
+    <button data-act="delete" class="danger">移除所选（${ids.length}）</button>
+    <button data-act="prune" class="danger">按测试结果移除无效</button>
+    <div class="ctx-sep"></div>
+    <button data-act="test-tcp">测试延迟（多选）</button>
+    <button data-act="test-conn">测试真连接延迟（多选）</button>
+    <button data-act="speed">测试速度（多选）</button>
+    <button data-act="sort-result">按测试结果排序</button>
+    <div class="ctx-sep"></div>
+    <button data-act="select-all">全选</button>
+    <button data-act="fav">收藏 / 取消收藏</button>
+    <button data-act="pin">置顶</button>`;
   el.style.left = "0px";
   el.style.top = "0px";
   document.body.appendChild(el);
@@ -1112,8 +1117,52 @@ async function runNodeAction(act, ids) {
       startTests(ids, "latency");
       return;
     }
+    if (act === "test-tcp") {
+      const count = await invoke("tcp_latency", { ids });
+      toast(`开始 TCP 延迟测试：${count} 个节点`, "success", 3000);
+      return;
+    }
+    if (act === "test-conn") {
+      startTests(ids, "latency");
+      return;
+    }
     if (act === "speed") {
       startTests(ids, "speed");
+      return;
+    }
+    if (act === "prune") {
+      const removed = await invoke("delete_dead_nodes", {
+        query: { ...list.query, status: "dead", limit: 0 },
+      });
+      list.selection.clear();
+      list.reload();
+      toast(
+        removed ? `已移除 ${removed} 个无效节点` : "没有已测过且无效的节点",
+        removed ? "success" : "warn",
+      );
+      return;
+    }
+    if (act === "sort-result") {
+      const select = $("#sort-by");
+      if (select) {
+        if (![...select.options].some((option) => option.value === "latency")) {
+          const option = document.createElement("option");
+          option.value = "latency";
+          option.textContent = "延迟";
+          select.appendChild(option);
+        }
+        select.value = "latency";
+      }
+      list.reload();
+      toast("已按测试结果（延迟）排序", "success");
+      return;
+    }
+    if (act === "select-all") {
+      const all = await invoke("node_ids", { query: { ...list.query, limit: 0 } });
+      list.selection.clear();
+      for (const id of all) list.selection.add(id);
+      list.render();
+      toast(`已全选 ${all.length} 个节点`, "success");
       return;
     }
     if (act === "copy") {

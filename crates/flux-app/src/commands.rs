@@ -388,6 +388,48 @@ pub async fn delete_nodes(
     Ok(removed)
 }
 
+/// Drop every node that was tested and cannot be dialed, honouring the filters
+/// the list is currently showing. The active node is never removed; a dead
+/// selection would leave the engine pointing at nothing.
+#[tauri::command]
+pub async fn delete_dead_nodes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    query: NodeQuery,
+) -> Result<usize, String> {
+    let removed = {
+        let mut store = state.store.write().await;
+        let needle = query.search.trim().to_lowercase();
+        let selected = store.selected_node;
+        let tested = store.tested_ids.clone();
+        let mut dead: Vec<u64> = Vec::new();
+        for node in &store.nodes {
+            if Some(node.id) == selected {
+                continue;
+            }
+            if node.latency_ms.is_some() || !tested.contains(&node.id) {
+                continue;
+            }
+            if !matches(node, &query, &needle, &tested) {
+                continue;
+            }
+            dead.push(node.id);
+        }
+        let before = store.nodes.len();
+        store.nodes.retain(|node| !dead.contains(&node.id));
+        for id in &dead {
+            store.favorite_ids.remove(id);
+            store.tested_ids.remove(id);
+        }
+        before - store.nodes.len()
+    };
+    if removed > 0 {
+        state.persist().await.map_err(|error| error.to_string())?;
+        let _ = app.emit("nodes-changed", json!({ "removed": removed }));
+    }
+    Ok(removed)
+}
+
 #[tauri::command]
 pub async fn pin_nodes(
     app: AppHandle,
@@ -429,6 +471,106 @@ pub async fn node_share_links(
         .map(|node| node.raw.clone())
         .filter(|raw| !raw.is_empty())
         .collect())
+}
+
+/// Raw TCP round-trip to the server port: no engine, no proxy, no URL. This is
+/// what v2rayN calls the plain "延迟" pass and it works while disconnected.
+async fn tcp_probe(server: &str, port: u16, timeout_ms: u64) -> Result<u32, String> {
+    let addr = format!("{server}:{port}");
+    let started = std::time::Instant::now();
+    let limit = std::time::Duration::from_millis(timeout_ms);
+    match tokio::time::timeout(limit, tokio::net::TcpStream::connect(&addr)).await {
+        Ok(Ok(stream)) => {
+            drop(stream);
+            Ok(started.elapsed().as_millis().min(u32::MAX as u128) as u32)
+        }
+        Ok(Err(error)) => Err(error.to_string()),
+        Err(_) => Err("timeout".to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn tcp_latency(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<u64>,
+) -> Result<usize, String> {
+    let mut seen = HashSet::new();
+    let ids: Vec<u64> = ids
+        .into_iter()
+        .filter(|id| seen.insert(*id))
+        .take(MAX_TEST_BATCH)
+        .collect();
+    if ids.is_empty() {
+        return Err("没有可测速的节点".to_string());
+    }
+    if state.testing.swap(true, AtomicOrdering::SeqCst) {
+        return Err("已有测试任务正在运行".to_string());
+    }
+    state.cancel_tests.store(false, AtomicOrdering::SeqCst);
+    let (targets, concurrency, timeout_ms) = {
+        let store = state.store.read().await;
+        let mut list = Vec::new();
+        for node in &store.nodes {
+            if ids.contains(&node.id) {
+                list.push((node.id, node.server.clone(), node.port));
+            }
+        }
+        (
+            list,
+            store.settings.test_concurrency.clamp(1, 64),
+            store.settings.test_timeout_ms.clamp(1000, 20000) as u64,
+        )
+    };
+    let total = targets.len();
+    let _ = app.emit("test-start", json!({ "total": total, "mode": "tcp" }));
+    state.push_log(
+        &app,
+        "info",
+        format!("开始 TCP 延迟测试：{total} 个节点，并发 {concurrency}"),
+    );
+    tauri::async_runtime::spawn(async move {
+        let semaphore = Arc::new(Semaphore::new(concurrency));
+        let ok_count = Arc::new(AtomicUsize::new(0));
+        let fail_count = Arc::new(AtomicUsize::new(0));
+        let mut handles = Vec::new();
+        for (id, server, port) in targets {
+            if app
+                .state::<AppState>()
+                .cancel_tests
+                .load(AtomicOrdering::SeqCst)
+            {
+                break;
+            }
+            let app = app.clone();
+            let semaphore = semaphore.clone();
+            let ok_count = ok_count.clone();
+            let fail_count = fail_count.clone();
+            handles.push(tauri::async_runtime::spawn(async move {
+                let _permit = semaphore.acquire().await.ok();
+                let result = tcp_probe(&server, port, timeout_ms).await;
+                record_delay(&app, id, result, &ok_count, &fail_count).await;
+            }));
+        }
+        for handle in handles {
+            let _ = handle.await;
+        }
+        let state = app.state::<AppState>();
+        state.testing.store(false, AtomicOrdering::SeqCst);
+        let ok = ok_count.load(AtomicOrdering::SeqCst);
+        let failed = fail_count.load(AtomicOrdering::SeqCst);
+        let _ = state.persist().await;
+        state.push_log(
+            &app,
+            "info",
+            format!("TCP 延迟测试完成：成功 {ok} 个，失败 {failed} 个"),
+        );
+        let _ = app.emit(
+            "test-done",
+            json!({ "count": total, "ok": ok, "failed": failed, "mode": "tcp" }),
+        );
+    });
+    Ok(total)
 }
 
 #[tauri::command]
