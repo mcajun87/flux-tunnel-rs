@@ -213,6 +213,8 @@ fn main() {
             commands::update_settings,
             commands::set_system_proxy,
             commands::set_system_proxy_mode,
+            commands::system_proxy_status,
+            commands::repair_system_proxy,
             commands::set_tun,
             commands::set_mode,
             commands::start_engine,
@@ -231,6 +233,11 @@ fn main() {
     app.run(|app_handle, event| {
         if let tauri::RunEvent::Exit = event {
             let state = app_handle.state::<state::AppState>();
+            // Last-resort restore: whichever path led here (window close, tray
+            // quit, app.exit from the UI), never leave Windows pointed at a
+            // mixed port that is about to die.
+            let backup = state.paths.data_dir.join("proxy_backup.txt");
+            let _ = sysproxy::set_system_proxy(false, 0, &backup, "");
             let pid = state
                 .engine_pid
                 .load(std::sync::atomic::Ordering::Relaxed);

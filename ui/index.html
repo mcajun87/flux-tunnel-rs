@@ -317,134 +317,326 @@
           </section>
 
           <section class="page" id="page-settings">
-            <div class="settings-grid">
-              <div class="card">
-                <div class="card-title">内核与端口</div>
-                <div class="form-row"><label>混合代理端口</label><input class="input" id="set-mixed-port" type="number" min="1" max="65535" /></div>
-                <div class="form-row"><label>控制端口</label><input class="input" id="set-controller-port" type="number" min="1" max="65535" /></div>
-                <div class="form-row"><label>日志等级</label>
-                  <select class="select" id="set-log-level">
-                    <option value="trace">trace</option><option value="debug">debug</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option>
-                  </select>
+            <div class="settings-wrap">
+              <div class="setting-group card">
+                <div class="group-head"><h4>连接</h4><p>流量怎么出去、系统代理由谁接管</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">系统代理</div>
+                    <div class="setting-desc">自动配置 = 连接时把 Windows 代理指向本地端口，断开时还原成你原来的设置；不改变 = 完全不碰系统设置</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <select class="select" id="set-system-proxy-mode">
+                      <option value="unchanged">不改变系统代理</option>
+                      <option value="auto">自动配置系统代理</option>
+                      <option value="off">清除系统代理</option>
+                    </select>
+                  </div>
                 </div>
-                <div class="form-row"><label>允许局域网连接</label><input type="checkbox" id="set-allow-lan" class="checkbox" /></div>
-                <div class="form-row"><label>启用 IPv6</label><input type="checkbox" id="set-ipv6" class="checkbox" /></div>
-                <div class="form-row"><label>引擎路径</label><input class="input" id="set-engine-path" placeholder="留空自动查找 resources/engine/mihomo.exe" /></div>
-                <div class="form-row"><label>启用 Xray 兜底内核</label><input type="checkbox" id="set-xray-enabled" class="checkbox" /></div>
-                <div class="form-row"><label>Xray 路径</label><input class="input" id="set-xray-path" placeholder="留空自动查找内核目录下的 xray.exe" /></div>
-                <div class="form-row"><label>Xray socks 端口</label><input class="input" id="set-xray-port" type="number" min="0" max="65535" placeholder="0 表示混合端口 + 1" /></div>
-                <div class="form-hint">端口、TUN、DNS、规则、内核分配或引擎路径变更后需要重启引擎。</div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">系统代理当前状态</div>
+                    <div class="setting-desc" id="sysproxy-state">检查中…</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <button class="btn ghost small" id="repair-proxy">修复 / 清除残留</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">TUN 模式</div>
+                    <div class="setting-desc">建一块虚拟网卡接管全部流量，连不认系统代理的程序也能走代理；需要管理员权限，切换会重启内核</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-tun" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">允许局域网连接</div>
+                    <div class="setting-desc">让同一个路由器下的手机、电视也能连这个端口</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-allow-lan" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">关闭窗口时最小化到托盘</div>
+                    <div class="setting-desc">勾上：点 X 只是收进托盘，内核和系统代理继续运行。取消：点 X 就断开连接并还原系统代理</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-close-tray" class="checkbox" checked /></div>
+                </div>
               </div>
 
-              <div class="card">
-                <div class="card-title">内核分配（Core 类型）</div>
-                <div class="core-map" id="core-map"></div>
-                <div class="form-hint">
-                  参考 v2rayN：按协议选择由哪个内核承载。自动 = 默认 mihomo，mihomo 无法构建时才用 Xray。
-                  Xray 不支持 Hysteria2 / TUIC / WireGuard，这三项固定走 mihomo。
+              <div class="setting-group card">
+                <div class="group-head"><h4>内核与端口</h4><p>mihomo 监听在哪里、启动时加载多少节点</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">混合代理端口</div>
+                    <div class="setting-desc">HTTP 和 SOCKS5 共用一个端口，浏览器、系统代理都指向这里，默认 10808</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input num" id="set-mixed-port" type="number" min="1" max="65535" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">控制端口</div>
+                    <div class="setting-desc">mihomo 的 REST 接口，用来读实时流量、切换节点、拉取连接列表</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input num" id="set-controller-port" type="number" min="1" max="65535" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">日志等级</div>
+                    <div class="setting-desc">写进 engine.log 的详细程度，info 够日常用，debug 只在排错时开</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <select class="select" id="set-log-level">
+                      <option value="trace">trace</option><option value="debug">debug</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">启用 IPv6</div>
+                    <div class="setting-desc">允许出站走 IPv6；本地网络不支持时打开反而更慢</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-ipv6" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">引擎路径</div>
+                    <div class="setting-desc">留空就用安装目录里的 mihomo.exe</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-engine-path" placeholder="留空自动查找 resources/engine/mihomo.exe" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">引擎加载上限</div>
+                    <div class="setting-desc">最多把多少个节点交给内核，0 = 全部；两万多节点首次加载要 30–60 秒，设上限能明显加快</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input num" id="set-max-nodes" type="number" min="0" placeholder="0 表示全部" /></div>
                 </div>
               </div>
 
-              <div class="card">
-                <div class="card-title">DNS</div>
-                <div class="form-row"><label>直连 DNS</label><input class="input" id="set-dns-direct" placeholder="223.5.5.5" /></div>
-                <div class="form-row"><label>远程 DNS（可选）</label><input class="input" id="set-dns-remote" placeholder="https://dns.cloudflare.com/dns-query" /></div>
-                <div class="form-row"><label>Bootstrap DNS</label><input class="input" id="set-dns-bootstrap" placeholder="119.29.29.29" /></div>
-                <div class="form-row"><label>阻止 AAAA 查询</label><input type="checkbox" id="set-block-aaaa" class="checkbox" /></div>
-                <div class="form-row vertical">
-                  <label>出站域名预解析</label>
-                  <select class="select" id="set-presolve-mode">
-                    <option value="off">关闭</option>
-                    <option value="hosts">解析后添加至 DNS Hosts（全部节点）</option>
-                    <option value="proxy-only">仅解析当前节点</option>
-                  </select>
+              <div class="setting-group card">
+                <div class="group-head"><h4>兜底内核 Xray</h4><p>mihomo 建不出的协议交给它</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">启用 Xray 兜底</div>
+                    <div class="setting-desc">节点本身有问题时，用 Xray 单独起一个本地端口当备用出口</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-xray-enabled" class="checkbox" /></div>
                 </div>
-                <div class="form-row vertical">
-                  <label>DNS Hosts</label>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">Xray 路径</div>
+                    <div class="setting-desc">留空就用内核目录里的 xray.exe</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-xray-path" placeholder="留空自动查找内核目录下的 xray.exe" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">Xray 本地端口</div>
+                    <div class="setting-desc">Xray 兜底出口的 socks 端口，0 表示混合端口 +1</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input num" id="set-xray-port" type="number" min="0" max="65535" placeholder="0 = 混合端口 +1" /></div>
+                </div>
+                <div class="setting-row stack">
+                  <div class="setting-text">
+                    <div class="setting-title">按协议指定内核</div>
+                    <div class="setting-desc">自动 = 默认交给 mihomo，建不出配置时才用 Xray。Hysteria2 / TUIC / WireGuard 只有 mihomo 支持，固定走 mihomo</div>
+                  </div>
+                  <div class="core-map" id="core-map"></div>
+                </div>
+              </div>
+
+              <div class="setting-group card">
+                <div class="group-head"><h4>DNS</h4><p>国内直接解析，国外走加密 DNS</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">直连 DNS</div>
+                    <div class="setting-desc">国内域名和直连流量用这个解析，默认 223.5.5.5</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-dns-direct" placeholder="223.5.5.5" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">远程 DNS</div>
+                    <div class="setting-desc">国外域名走这个 DoH，留空则全部用直连 DNS</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-dns-remote" placeholder="https://dns.cloudflare.com/dns-query" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">Bootstrap DNS</div>
+                    <div class="setting-desc">用来解析上面那个 DoH 服务器地址，避免"先有鸡还是先有蛋"</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-dns-bootstrap" placeholder="119.29.29.29" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">阻止 AAAA 查询</div>
+                    <div class="setting-desc">丢掉 IPv6 记录，防止站点把连接引到不通的 IPv6 地址</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-block-aaaa" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">出站域名预解析</div>
+                    <div class="setting-desc">启动前先把节点域名解析好写进 dns.hosts，省掉第一次拨号的 DNS 等待；全部节点模式最多 200 个、限时 3 秒</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <select class="select" id="set-presolve-mode">
+                      <option value="off">关闭</option>
+                      <option value="hosts">解析全部节点并写入 Hosts</option>
+                      <option value="proxy-only">只解析当前节点</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="setting-row stack">
+                  <div class="setting-text">
+                    <div class="setting-title">DNS Hosts</div>
+                    <div class="setting-desc">手动指定域名对应的 IP，每行一条：域名 IP</div>
+                  </div>
                   <textarea class="textarea" id="set-dns-hosts" rows="4" placeholder="domain ip1 ip2&#10;example.com 1.2.3.4"></textarea>
                 </div>
-                <div class="form-hint">远程 DNS 只对非大陆域名生效，留空则只用直连 DNS。出站预解析会在启动前把节点服务器域名解析好写入 dns.hosts，避免拨号时再等 DNS：全部节点模式最多 200 个、限时 3 秒；仅当前节点模式只解析选中的那一个。每行一条 Hosts 记录。</div>
               </div>
 
-              <div class="card">
-                <div class="card-title">路由预设</div>
-                <div class="form-row vertical">
-                  <label>分流策略</label>
-                  <select class="select" id="set-route-profile">
-                    <option value="bypass">V4-绕过大陆（Whitelist）</option>
-                    <option value="blacklist">V4-黑名单（Blacklist）</option>
-                    <option value="global">V4-全局（Global）</option>
-                  </select>
+              <div class="setting-group card">
+                <div class="group-head"><h4>路由</h4><p>哪些走代理、哪些直连</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">分流策略</div>
+                    <div class="setting-desc">绕过大陆 = 国内直连、其余代理；黑名单 = 只有规则点名的域名走代理；全局 = 除局域网外全部走代理</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <select class="select" id="set-route-profile">
+                      <option value="bypass">绕过大陆（Whitelist）</option>
+                      <option value="blacklist">黑名单（Blacklist）</option>
+                      <option value="global">全局（Global）</option>
+                    </select>
+                  </div>
                 </div>
-                <div class="form-hint">
-                  绕过大陆：国内 GEOIP 直连，其余走代理（默认）。<br />
-                  黑名单：只有规则里点名的域名走代理，其余全部直连。<br />
-                  全局：除局域网与回环外全部走代理。<br />
-                  预设只在「规则模式」下生效；选择全局模式时顶部的代理模式已会覆盖全部流量。修改后需重启引擎。
-                </div>
-              </div>
-
-              <div class="card">
-                <div class="card-title">系统代理</div>
-                <div class="form-row vertical">
-                  <label>启动与关闭时的行为</label>
-                  <select class="select" id="set-system-proxy-mode">
-                    <option value="unchanged">不改变系统代理</option>
-                    <option value="auto">自动配置系统代理</option>
-                    <option value="off">清除系统代理</option>
-                  </select>
-                </div>
-                <div class="form-row vertical">
-                  <label>例外地址（ProxyOverride）</label>
+                <div class="setting-row stack">
+                  <div class="setting-text">
+                    <div class="setting-title">系统代理例外地址</div>
+                    <div class="setting-desc">命中这些地址时不走代理，分号分隔，留空用内置的局域网例外</div>
+                  </div>
                   <textarea class="textarea" id="set-proxy-bypass" rows="3" placeholder="留空使用内置局域网例外"></textarea>
                 </div>
-                <div class="form-hint">自动配置会在连接时把系统代理指向本地混合端口，断开时还原；不改变则完全不碰系统设置，适合自己管理代理的场景。例外地址使用分号分隔，例如 localhost;127.*;10.*;192.168.*。</div>
               </div>
 
-              <div class="card">
-                <div class="card-title">测速与加载</div>
-                <div class="form-row"><label>测速地址</label><input class="input" id="set-test-url" /></div>
-                <div class="form-row">
-                  <label>智能选择方式</label>
-                  <select class="select" id="set-smart-select">
-                    <option value="latency">最低延迟</option>
-                    <option value="speed">最快速度</option>
-                  </select>
+              <div class="setting-group card">
+                <div class="group-head"><h4>测速</h4><p>怎么判断一个节点能用、快不快</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">延迟测试地址</div>
+                    <div class="setting-desc">返回 204 的地址最快，默认 gstatic 的 generate_204</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-test-url" /></div>
                 </div>
-                <div class="form-row"><label>下载测速地址</label><input class="input" id="set-speed-url" placeholder="https://cachefly.cachefly.net/10mb.test" /></div>
-                <div class="form-row"><label>测速超时 (ms)</label><input class="input" id="set-test-timeout" type="number" min="1000" max="20000" /></div>
-                <div class="form-row"><label>并发数</label><input class="input" id="set-test-concurrency" type="number" min="1" max="64" /></div>
-                <div class="form-row"><label>当前连接信息网址</label><input class="input" id="set-info-url" placeholder="https://www.cloudflare.com/cdn-cgi/trace" /></div>
-                <div class="form-row"><label>引擎加载上限</label><input class="input" id="set-max-nodes" type="number" min="0" placeholder="0 表示全部加载" /></div>
-                <div class="form-row"><label>本地崩溃取证</label><input type="checkbox" id="set-crash-dump" class="checkbox" /></div>
-                <div class="form-hint">加载 2 万+ 节点时首次启动约需 30–60 秒；设置上限可加快启动。崩溃取证只在数据目录的 crash/ 下保存 panic 记录与调用栈，不会自动上传。</div>
-              </div>
-
-              <div class="card">
-                <div class="card-title">外观与启动</div>
-                <div class="form-row"><label>主题</label>
-                  <select class="select" id="set-theme"><option value="dark">深色</option><option value="light">浅色</option></select>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">自动选最快</div>
+                    <div class="setting-desc">按延迟挑最低的，还是按实测下载速度挑最快的</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <select class="select" id="set-smart-select">
+                      <option value="latency">最低延迟</option>
+                      <option value="speed">最快速度</option>
+                    </select>
+                  </div>
                 </div>
-                <div class="form-row"><label>启动时自动连接</label><input type="checkbox" id="set-auto-connect" class="checkbox" /></div>
-                <div class="form-row"><label>开机自启</label><input type="checkbox" id="set-auto-launch" class="checkbox" /></div>
-                <div class="form-row"><label>关闭窗口时最小化到托盘</label><input type="checkbox" id="set-close-tray" class="checkbox" checked /></div>
-                <div class="form-row"><label>订阅自动更新间隔 (小时)</label><input class="input" id="set-sub-interval" type="number" min="1" max="168" /></div>
-                <div class="form-hint">开机自启会写入当前用户的启动项注册表。</div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">下载测速地址</div>
+                    <div class="setting-desc">测真实速度用的文件，10MB 左右就够</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-speed-url" placeholder="https://cachefly.cachefly.net/10mb.test" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">超时</div>
+                    <div class="setting-desc">单个节点等多久算不可用（毫秒）</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input num" id="set-test-timeout" type="number" min="1000" max="20000" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">并发数</div>
+                    <div class="setting-desc">同时测多少个节点，开太大容易被机场限流</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input num" id="set-test-concurrency" type="number" min="1" max="64" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">当前连接信息网址</div>
+                    <div class="setting-desc">首页"出口 IP"从这里读，cloudflare trace 会返回 ip 和国家</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-info-url" placeholder="https://www.cloudflare.com/cdn-cgi/trace" /></div>
+                </div>
               </div>
 
-              <div class="card about-card">
-                <div class="card-title">关于</div>
-                <div class="about-logo">FluxTunnel</div>
-                <p>基于 Rust + Tauri 的桌面代理客户端，界面参考 Clash Verge Rev，工作流参考 v2rayN。</p>
-                <dl>
-                  <div><dt>应用版本</dt><dd id="about-version">0.1.0</dd></div>
-                  <div><dt>引擎</dt><dd id="about-engine">mihomo</dd></div>
-                  <div><dt>Xray 兜底</dt><dd id="about-xray">未启用</dd></div>
-                  <div><dt>数据目录</dt><dd id="about-data" class="mono">--</dd></div>
-                </dl>
-                <div class="about-actions">
-                  <button class="btn ghost small" id="about-data-btn">打开数据目录</button>
-                  <button class="btn ghost small" id="about-export">导出配置</button>
+              <div class="setting-group card">
+                <div class="group-head"><h4>外观与启动</h4><p>界面、开机与订阅节奏</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">主题</div>
+                    <div class="setting-desc">深色适合长时间挂着，浅色在白天更清楚</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <select class="select" id="set-theme"><option value="dark">深色</option><option value="light">浅色</option></select>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">启动时自动连接</div>
+                    <div class="setting-desc">打开软件就自动启动内核</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-auto-connect" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">开机自启</div>
+                    <div class="setting-desc">写进 Windows 启动项，开机后静默驻留托盘</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-auto-launch" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">订阅自动更新间隔</div>
+                    <div class="setting-desc">每隔多少小时重拉一次订阅，节点会自己变新</div>
+                  </div>
+                  <div class="setting-ctrl"><span class="unit">小时</span><input class="input num" id="set-sub-interval" type="number" min="1" max="168" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">本地崩溃取证</div>
+                    <div class="setting-desc">崩溃时在数据目录 crash/ 下留调用栈，只写本地、不会上传</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-crash-dump" class="checkbox" /></div>
+                </div>
+              </div>
+
+              <div class="setting-group card about-card">
+                <div class="group-head"><h4>关于</h4><p>版本与运行环境</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">FluxTunnel</div>
+                    <div class="setting-desc">Rust + Tauri 桌面代理客户端；布局参考 Clash Verge Rev，功能与操作习惯参考 v2rayN</div>
+                  </div>
+                  <div class="setting-ctrl"><button class="btn ghost small" id="about-export">导出配置</button></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">应用版本</div>
+                    <div class="setting-desc" id="about-engine">内核 mihomo</div>
+                  </div>
+                  <div class="setting-ctrl"><span class="about-value" id="about-version">0.1.0</span></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">数据目录</div>
+                    <div class="setting-desc mono" id="about-data">--</div>
+                  </div>
+                  <div class="setting-ctrl"><button class="btn ghost small" id="about-data-btn">打开</button></div>
                 </div>
               </div>
             </div>

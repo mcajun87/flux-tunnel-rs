@@ -135,6 +135,60 @@ fn port_is_listening(port: u16) -> bool {
     .is_ok()
 }
 
+/// Snapshot of the OS proxy for the settings page: whether it is on, what it
+/// points at, whether that address is our own mixed port, and whether we still
+/// hold a backup of the user's original value.
+#[cfg(windows)]
+pub fn status(backup: &std::path::Path, port: u16) -> (bool, String, bool, bool) {
+    let Some((enable, server, _)) = read_current() else {
+        return (false, String::new(), false, backup.is_file());
+    };
+    let ours = server.trim() == format!("127.0.0.1:{port}");
+    (enable == 1, server, ours, backup.is_file())
+}
+
+/// Explicit "repair the proxy" action for the settings page. Restores the
+/// user's own value when a backup exists, otherwise only switches off a
+/// setting that points at our own dead port; anything else is left alone.
+#[cfg(windows)]
+pub fn force_clear(backup: &std::path::Path, port: u16) -> Result<String, String> {
+    let Some((enable, server, _)) = read_current() else {
+        return Err("读取系统代理注册表失败".to_string());
+    };
+    if backup.is_file() {
+        restore_backup(backup)?;
+        refresh_wininet();
+        return Ok("已还原为 FluxTunnel 启用前的系统代理设置".to_string());
+    }
+    let ours = server.trim() == format!("127.0.0.1:{port}");
+    if enable == 1 && ours {
+        apply_proxy(false, "", DEFAULT_OVERRIDE)?;
+        refresh_wininet();
+        return Ok("已关闭残留的系统代理".to_string());
+    }
+    if enable == 1 {
+        return Ok(format!(
+            "系统代理指向 {server}，不是 FluxTunnel 设置的，未做改动"
+        ));
+    }
+    Ok("系统代理本来就没有开启，无需修复".to_string())
+}
+
+#[cfg(windows)]
+pub fn status_text(backup: &std::path::Path, port: u16) -> String {
+    let (enable, server, ours, backup_exists) = status(backup, port);
+    if !enable {
+        return "当前未启用系统代理".to_string();
+    }
+    if ours {
+        return format!("当前指向 127.0.0.1:{port}（FluxTunnel）");
+    }
+    if backup_exists {
+        return format!("当前指向 {server}（FluxTunnel 记录的原值）");
+    }
+    format!("当前指向 {server}（其他程序设置）")
+}
+
 /// Clears a proxy left behind by an unclean shutdown, restoring the user's own
 /// settings; re-applies ours when the store says it should be on. Without a
 /// backup, a matching port is only treated as ours when nothing is listening on
@@ -171,6 +225,21 @@ pub fn set_system_proxy(
 
 #[cfg(not(windows))]
 pub fn reconcile(_backup: &std::path::Path, _port: u16, _expected_on: bool, _bypass: &str) {}
+
+#[cfg(not(windows))]
+pub fn status(_backup: &std::path::Path, _port: u16) -> (bool, String, bool, bool) {
+    (false, String::new(), false, false)
+}
+
+#[cfg(not(windows))]
+pub fn status_text(_backup: &std::path::Path, _port: u16) -> String {
+    "当前平台不支持自动设置系统代理".to_string()
+}
+
+#[cfg(not(windows))]
+pub fn force_clear(_backup: &std::path::Path, _port: u16) -> Result<String, String> {
+    Err("当前平台不支持自动设置系统代理".to_string())
+}
 
 #[cfg(windows)]
 pub fn set_autostart(enable: bool) -> Result<(), String> {

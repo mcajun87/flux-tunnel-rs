@@ -79,34 +79,40 @@ jobs:
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
           $notes = @(
-            "## 0.1.11",
+            "## 0.1.12",
             "",
-            "### 新增",
-            "- **节点列表右键菜单**：设为当前节点 / 测试延迟 / 测试下载速度 / 复制分享链接 / 收藏 / 置顶 / 删除选中。菜单会显示当前选中的节点数，删除前有确认。",
-            "- **多选与批量操作**：Ctrl 点选、Shift 连选，可批量测速、批量收藏、批量置顶、批量删除；底部状态栏显示「已选 N」。",
+            "### 界面",
+            "- **设置页重做**：照 Clash Verge Rev 2.5.10 的分组卡片，8 个分组、单列卡片、16px 分组标题、14px 行标题、12px 灰色说明、6px 行内边距、hover 高亮代替分隔线、控件统一贴右（端口 96px、文本 288px、下拉 176px）。",
+            "- **每个设置项配一句中文说明**：直接讲这个功能做什么，不堆术语。",
+            "- 设置页的开关全部改成滑块开关，不再是方块勾选框。",
             "",
-            "### 交互调整",
-            "- 节点列表改为**单击选中、双击设为当前节点**，右键弹出菜单，和 v2rayN 的操作习惯一致；原来单击即切换的行为已取消，避免误触。",
+            "### 连接与系统代理",
+            "- **新增「系统代理当前状态」**：实时显示 Windows 系统代理实际指向哪里，并标明是不是 FluxTunnel 设的、是否保留了启用前的原值。",
+            "- **新增「修复 / 清除残留」**：不动内核，直接把系统代理还原成启用前的值。引擎在跑时会拒绝执行，提示先断开连接。",
+            "- **托盘菜单新增「连接 / 断开连接」**：不打开主界面也能连、能断，断开时一并还原系统代理。",
+            "- **退出兜底**：关窗口、托盘退出、异常退出都会还原系统代理，不再留下一个指向已经关掉的端口的设置。",
             "",
             "### 修复",
-            "- **设置页间距**：表单行高从 50px 压到 34px，控件高度 31→28，输入框宽度按用途分档（端口类 132px、路径与 URL 自适应拉伸），两列卡片不再被拉伸成等高，卡片底部提示不再贴边。",
+            "- **Android 构建**：拉取 FlClash 上游 APK 时 GitHub API 返回 403（未认证请求被限流），已改为带 GITHUB_TOKEN 请求并加 3 次重试。0.1.11 因此只有 Windows 安装包，本版补齐两端。",
             "",
-            "### New (English)",
-            "- Node list context menu: activate, test latency, test download speed, copy share link, favorite, pin, delete selection, with Ctrl/Shift multi-select and batch actions.",
-            "- Single click selects, double click activates, matching v2rayN.",
-            "- Tighter settings layout: 34px rows, 28px controls, purpose-based widths, no stretched equal-height cards.",
+            "### 使用提示",
+            "- 想马上断开：点标题栏「停止」，或托盘「断开连接」，或设置页「修复 / 清除残留」，都不用关软件。",
+            "- 关窗口默认收进托盘（设置 → 外观与启动 → 关闭窗口时最小化到托盘）；取消勾选后关窗口等于退出并还原代理。",
             "",
-            "### 说明",
-            "- 删除节点只影响本地节点库，不会改动订阅源；重新更新订阅会把这些节点加回来。",
-            "- 右键菜单的「复制分享链接」优先使用节点原始 URI，Clash YAML 来源的节点可能没有可复制的链接。"
+            "### English",
+            "- Settings page rebuilt after Clash Verge Rev 2.5.10: grouped cards, 16px section titles, 14px row labels, one-line Chinese explanations, 6px row padding, hover highlight instead of dividers, right-aligned controls.",
+            "- New system proxy status readout and a Repair / clear leftover action that restores the Windows proxy without touching the engine.",
+            "- Tray menu now has Connect and Disconnect; disconnect stops the engine and restores the system proxy.",
+            "- Exit handler always restores the system proxy, so closing the app never leaves Windows pointing at a dead port.",
+            "- Android build fixed: upstream FlClash lookup now authenticates with GITHUB_TOKEN and retries.",
           ) -join "`n"
-          $tag = "v0.1.11"
+          $tag = "v0.1.12"
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.11 — Windows + Android" --notes $notes
+            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.12 — Windows + Android" --notes $notes
           } else {
             gh release upload $tag $exe.FullName --clobber
-            gh release edit $tag --title "FluxTunnel 0.1.11 — Windows + Android" --notes $notes
+            gh release edit $tag --title "FluxTunnel 0.1.12 — Windows + Android" --notes $notes
           }
 
   android:
@@ -128,10 +134,16 @@ jobs:
           echo "version: $version"
 
       - name: Fetch upstream FlClash APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           api="https://api.github.com/repos/chen08209/FlClash/releases/latest"
-          curl -fsSL -H "User-Agent: flux-tunnel" "$api" -o release.json
+          curl -fsSL --retry 3 --retry-delay 3 \
+            -H "User-Agent: flux-tunnel" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "$api" -o release.json
           upstream=$(jq -r '.tag_name // empty' release.json)
           if [ -z "$upstream" ]; then
             echo "::error::no tag_name in FlClash release metadata"

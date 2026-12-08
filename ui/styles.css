@@ -21,6 +21,8 @@
   --shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
   --radius: 14px;
   --row: 58px;
+  --switch-off: #2f4459;
+  --switch-knob: #9fb8c9;
 }
 
 body[data-theme="light"] {
@@ -44,6 +46,8 @@ body[data-theme="light"] {
   --danger: #dc2626;
   --warn: #d97706;
   --shadow: 0 16px 36px rgba(15, 40, 60, 0.08);
+  --switch-off: #c3d1db;
+  --switch-knob: #ffffff;
 }
 
 @font-face {
@@ -1342,56 +1346,143 @@ body[data-theme="light"] .hero-visual {
 /* settings                                                           */
 /* ------------------------------------------------------------------ */
 
-.settings-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+/* Clash Verge Rev 2.6 settings page, copied from its own components:
+   SettingList = one card per section, 16px bold subheader, then rows with
+   5px vertical padding, 14px label, tooltip-style grey explanation, control
+   pushed to the right at its natural width. No divider lines and no fixed
+   label column - rows are separated by hover highlight only. That is why it
+   never looks like a form with stretched gaps. */
+.settings-wrap {
+  display: flex;
+  flex-direction: column;
   gap: 12px;
-  align-items: start;
+  max-width: 940px;
 }
-.settings-grid .card {
-  padding: 16px;
+.setting-group {
+  padding: 2px 16px 10px;
 }
-.settings-grid .card-head {
-  margin-bottom: 10px;
+.group-head {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  padding: 12px 0 6px;
 }
-.form-row {
+.group-head h4 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  color: var(--text);
+}
+.group-head p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-2);
+}
+.setting-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 34px;
-  padding: 3px 0;
-  border-top: 1px solid var(--border-soft);
-  font-size: 12.5px;
+  gap: 16px;
+  margin: 0 -8px;
+  padding: 6px 8px;
+  border-radius: 6px;
 }
-.form-row:first-of-type {
-  border-top: none;
+.setting-row:hover {
+  background: var(--card-2);
 }
-.form-row label {
-  color: var(--text-2);
-  flex: 0 0 auto;
+.setting-row.stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 8px;
 }
-.form-row .input,
-.form-row .select {
-  height: 28px;
+.setting-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.setting-title {
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.4;
+}
+.setting-desc {
+  margin-top: 2px;
   font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.setting-ctrl {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.setting-ctrl .input,
+.setting-ctrl .select {
+  height: 30px;
+  font-size: 12.5px;
   padding: 0 8px;
 }
-.form-row .input[type="number"] {
-  width: 132px;
+.setting-ctrl .input.num {
+  width: 96px;
 }
-.form-row .input:not([type="number"]) {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 0;
-  max-width: 330px;
+.setting-ctrl .input.text {
+  width: 288px;
 }
-.form-row .select {
-  width: 132px;
+.setting-ctrl .select {
+  width: 176px;
 }
-.form-row .checkbox {
+.setting-ctrl .checkbox {
+  appearance: none;
   margin: 0;
+  width: 42px;
+  height: 22px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: var(--switch-off);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease;
   flex: 0 0 auto;
+}
+.setting-ctrl .checkbox::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--switch-knob);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+.setting-ctrl .checkbox:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.setting-ctrl .checkbox:checked::after {
+  transform: translateX(20px);
+  background: #ffffff;
+}
+.setting-ctrl .checkbox:focus-visible {
+  outline: 2px solid var(--accent-deep);
+  outline-offset: 2px;
+}
+.setting-ctrl .input.num {
+  text-align: right;
+}
+.setting-row.stack .textarea,
+.setting-row.stack .core-map {
+  width: 100%;
+}
+.unit {
+  font-size: 12px;
+  color: var(--muted);
+}
+.about-value {
+  font-size: 12.5px;
+  color: var(--text-2);
 }
 
 /* node list context menu (v2rayN-style right click) */
@@ -1759,8 +1850,7 @@ body[data-theme="light"] .hero-visual {
   .stat-grid {
     grid-template-columns: repeat(2, 1fr);
   }
-  .dashboard-grid,
-  .settings-grid {
+  .dashboard-grid {
     grid-template-columns: 1fr;
   }
   .hero {
@@ -1819,28 +1909,22 @@ body[data-theme="light"] .hero-visual {
   }
 }
 
-.form-row.vertical {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-}
-.form-row.vertical .textarea {
-  width: 100%;
-}
 .core-map {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 4px 0;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--card-2);
 }
 .core-map .core-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-2);
-  padding: 4px 0;
+  padding: 5px 0;
   border-top: 1px solid var(--border-soft);
 }
 .core-map .core-row:first-child {
@@ -1848,4 +1932,6 @@ body[data-theme="light"] .hero-visual {
 }
 .core-map .select {
   width: 150px;
+  height: 26px;
+  font-size: 11.5px;
 }

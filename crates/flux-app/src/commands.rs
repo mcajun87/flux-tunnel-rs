@@ -1307,9 +1307,64 @@ pub async fn set_system_proxy_mode(
     Ok(json!({ "mode": mode }))
 }
 
+/// What Windows currently thinks the proxy is, for the settings page. Reading
+/// only: it never writes, so it is safe to poll.
 #[tauri::command]
-pub async fn set_tun(
+pub async fn system_proxy_status(
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let (port, bypass) = {
+        let store = state.store.read().await;
+        (
+            store.settings.mixed_port,
+            store.settings.proxy_bypass.clone(),
+        )
+    };
+    let backup = state.paths.data_dir.join("proxy_backup.txt");
+    let (enabled, server, ours, backup_exists) = crate::sysproxy::status(&backup, port);
+    Ok(json!({
+        "enabled": enabled,
+        "server": server,
+        "ours": ours,
+        "backup": backup_exists,
+        "port": port,
+        "bypass": bypass,
+        "text": crate::sysproxy::status_text(&backup, port),
+    }))
+}
+
+/// The settings-page repair button. Refuses while the engine runs: clearing the
+/// proxy then would cut the user's own traffic instead of repairing anything.
+#[tauri::command]
+pub async fn repair_system_proxy(
     app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let info = engine::engine_info(&app).await;
+    if info.status == engine::EngineStatus::Running {
+        return Err("引擎正在运行，请先点「断开连接」再修复系统代理".to_string());
+    }
+    let (port, _) = {
+        let store = state.store.read().await;
+        (store.settings.mixed_port, store.settings.proxy_bypass.clone())
+    };
+    let backup = state.paths.data_dir.join("proxy_backup.txt");
+    let message = crate::sysproxy::force_clear(&backup, port)?;
+    {
+        let mut store = state.store.write().await;
+        if store.settings.system_proxy {
+            store.settings.system_proxy = false;
+            store.settings.system_proxy_mode = "off".to_string();
+        }
+    }
+    let _ = state.persist_store().await;
+    let _ = app.emit("system-proxy", json!({ "enabled": false }));
+    let _ = app.emit("settings", json!({}));
+    Ok(json!({ "message": message }))
+}
+
+#[tauri::command]
+pub async fn set_tun(    app: AppHandle,
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<(), String> {

@@ -422,6 +422,7 @@ function renderSettings() {
   $("#set-auto-connect").checked = !!s.auto_connect;
   $("#set-auto-launch").checked = !!s.auto_launch;
   $("#set-close-tray").checked = s.close_to_tray !== false;
+  $("#set-tun").checked = !!s.tun_enable;
   $("#set-sub-interval").value = s.subscription_interval_hours || 6;
   $("#set-dns-direct").value = s.dns_direct || "";
   $("#set-dns-remote").value = s.dns_remote || "";
@@ -442,6 +443,19 @@ function renderSettings() {
   $("#set-proxy-bypass").value = s.proxy_bypass || "";
   renderCoreMap(s);
   $("#settings-hint").textContent = "修改后点击保存。";
+  refreshSysProxyState();
+}
+
+async function refreshSysProxyState() {
+  const el = $("#sysproxy-state");
+  if (!el) return;
+  try {
+    const info = await invoke("system_proxy_status");
+    el.textContent = info.text + (info.backup ? " · 保留了启用前的原值" : "");
+    el.dataset.ours = info.enabled && info.ours ? "1" : "";
+  } catch (error) {
+    el.textContent = `读取失败：${error}`;
+  }
 }
 
 function renderAbout() {
@@ -503,6 +517,7 @@ function goto(page) {
   $("#page-title").textContent = title;
   $("#page-eyebrow").textContent = eyebrow;
   if (page === "proxies" && app.nodeList) app.nodeList.ensureLoaded();
+  if (page === "settings") refreshSysProxyState();
   if (page === "logs") renderLogs();
 }
 
@@ -1350,7 +1365,7 @@ function markSettingsDirty() {
 
 function bindSettings() {
   $$(
-    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
+    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-tun,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
   ).forEach((element) => {
     element.addEventListener("input", markSettingsDirty);
     element.addEventListener("change", markSettingsDirty);
@@ -1396,6 +1411,7 @@ function bindSettings() {
       theme: $("#set-theme").value,
       auto_connect: $("#set-auto-connect").checked,
       auto_launch: $("#set-auto-launch").checked,
+      tun_enable: $("#set-tun").checked,
       close_to_tray: $("#set-close-tray").checked,
       subscription_interval_hours: Number($("#set-sub-interval").value) || 6,
     };
@@ -1437,6 +1453,23 @@ function bindSettings() {
 
   $("#about-data-btn").addEventListener("click", openDataDir);
   $("#about-export").addEventListener("click", exportConfig);
+
+  // One-click repair for a proxy left behind by an unclean shutdown: the
+  // engine must be stopped first, otherwise clearing it would cut the user's
+  // own connection instead of repairing it.
+  $("#repair-proxy").addEventListener("click", async () => {
+    const button = $("#repair-proxy");
+    button.disabled = true;
+    try {
+      const result = await invoke("repair_system_proxy");
+      toast(result.message, "success");
+      await refreshSysProxyState();
+    } catch (error) {
+      toast(String(error), "error");
+    } finally {
+      button.disabled = false;
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -1560,6 +1593,7 @@ async function setupEvents() {
       app.nodeList?.reload();
       refreshExitInfo();
     }
+    refreshSysProxyState();
   });
 
   await listen("traffic", (event) => onTraffic(event.payload));
@@ -1662,6 +1696,7 @@ async function setupEvents() {
     if (!app.state) return;
     app.state.settings.system_proxy = !!event.payload.enabled;
     renderHome();
+    refreshSysProxyState();
   });
 
   await listen("favorite", (event) => {
