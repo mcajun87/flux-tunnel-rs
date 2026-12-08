@@ -75,7 +75,7 @@ fn node_dto(node: &Node) -> NodeDto {
         server: node.server.clone(),
         port: node.port,
         latency_ms: node.latency_ms,
-        speed_bps: node.speed_bps,
+        speed_bps: node.speed_bps.filter(|bps| *bps >= SPEED_MIN_BYTES / 6),
         favorite: node.favorite,
         country: node.country.clone(),
         subscription_id: node.subscription_id.clone(),
@@ -836,7 +836,7 @@ pub async fn auto_select_fastest(
                 .iter()
                 .filter(|node| batch.is_empty() || batch.contains(&node.id))
                 .filter_map(|node| node.speed_bps.map(|bps| (node.id, bps)))
-                .filter(|(_, bps)| *bps > 0)
+                .filter(|(_, bps)| *bps >= SPEED_MIN_BYTES / 6)
                 .max_by_key(|(_, bps)| *bps)
         };
         if let Some((id, speed)) = measured {
