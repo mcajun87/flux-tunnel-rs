@@ -78,34 +78,24 @@ jobs:
           $exe = Get-ChildItem -Path "target/release/bundle/nsis","crates/flux-app/target/release/bundle/nsis" -Filter *.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
-          $notes = @(
-            "## 0.1.12",
-            "",
-            "### 界面",
-            "- **设置页重做**：照 Clash Verge Rev 2.5.10 的分组卡片，8 个分组、单列卡片、16px 分组标题、14px 行标题、12px 灰色说明、6px 行内边距、hover 高亮代替分隔线、控件统一贴右（端口 96px、文本 288px、下拉 176px）。",
-            "- **每个设置项配一句中文说明**：直接讲这个功能做什么，不堆术语。",
-            "- 设置页的开关全部改成滑块开关，不再是方块勾选框。",
-            "",
-            "### 连接与系统代理",
-            "- **新增「系统代理当前状态」**：实时显示 Windows 系统代理实际指向哪里，并标明是不是 FluxTunnel 设的、是否保留了启用前的原值。",
-            "- **新增「修复 / 清除残留」**：不动内核，直接把系统代理还原成启用前的值。引擎在跑时会拒绝执行，提示先断开连接。",
-            "- **托盘菜单新增「连接 / 断开连接」**：不打开主界面也能连、能断，断开时一并还原系统代理。",
-            "- **退出兜底**：关窗口、托盘退出、异常退出都会还原系统代理，不再留下一个指向已经关掉的端口的设置。",
-            "",
-            "### 修复",
-            "- **Android 构建**：拉取 FlClash 上游 APK 时 GitHub API 返回 403（未认证请求被限流），已改为带 GITHUB_TOKEN 请求并加 3 次重试。0.1.11 因此只有 Windows 安装包，本版补齐两端。",
-            "",
-            "### 使用提示",
-            "- 想马上断开：点标题栏「停止」，或托盘「断开连接」，或设置页「修复 / 清除残留」，都不用关软件。",
-            "- 关窗口默认收进托盘（设置 → 外观与启动 → 关闭窗口时最小化到托盘）；取消勾选后关窗口等于退出并还原代理。",
-            "",
-            "### English",
-            "- Settings page rebuilt after Clash Verge Rev 2.5.10: grouped cards, 16px section titles, 14px row labels, one-line Chinese explanations, 6px row padding, hover highlight instead of dividers, right-aligned controls.",
-            "- New system proxy status readout and a Repair / clear leftover action that restores the Windows proxy without touching the engine.",
-            "- Tray menu now has Connect and Disconnect; disconnect stops the engine and restores the system proxy.",
-            "- Exit handler always restores the system proxy, so closing the app never leaves Windows pointing at a dead port.",
-            "- Android build fixed: upstream FlClash lookup now authenticates with GITHUB_TOKEN and retries.",
-          ) -join "`n"
+          $notes = @'
+          ## 0.1.12
+
+          ### 界面
+          - **必应每日一图做成全局壁纸**：启动后从必应官方接口拉当天图（每天 2 张），缓存到数据目录 bing/ 下，作为主界面背景层，卡片浮在图上，不占功能位；侧栏底部留缩略图，右下角可换一张，点图重拉。
+          - **代理节点页三列对齐**：延迟、速度、星标改成独立单元格样式统一右对齐，和表头同一基准，右侧不再留大片空白。
+          - **设置页补齐**：恢复此前误删的「关于」卡片，连接、内核与端口、兜底内核 Xray、DNS、路由、测速、外观与启动、关于 共 8 组，两列各自堆叠，不再互相拉高。
+          - **新增配色设置**：主题改成「白色 / 黑色」分段开关，另加 6 色主题色板（蓝绿紫橙红青），选中即改按钮、开关、图表线条颜色，记在本地。
+          - **多行输入框高度修正**：系统代理例外、DNS hosts 等文本框不再撑到 190px。
+          - 切换页面自动回到顶部，不再沿用上一页的滚动位置。
+
+          ### English
+          - Bing daily wallpaper is now an app-wide background layer: two images from the official Bing feed are cached under bing/ and refreshed daily, cards float above it and layout is untouched. A sidebar thumbnail allows swapping.
+          - Proxy list latency, speed and favourite columns now share one right edge with the table header.
+          - Settings page restored to 8 grouped cards (About had been dropped) with two independently stacked columns.
+          - New appearance options: White / Black segmented theme switch plus a six-colour accent palette, persisted locally.
+          - Multiline inputs are no longer forced to 190px height, and page switches reset the scroll position.
+          '@
           $tag = "v0.1.12"
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
