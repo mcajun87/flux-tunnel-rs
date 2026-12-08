@@ -154,6 +154,7 @@ async function init() {
   await refreshSelected(true);
   renderAll();
   refreshExitInfo().catch(() => {});
+  loadBing();
   await setupEvents();
   setInterval(() => {
     if (!app.settingsDirty) refreshState().catch(() => {});
@@ -427,6 +428,7 @@ function renderSettings() {
   $("#set-info-url").value = s.current_info_url || "";
   $("#set-max-nodes").value = s.max_engine_nodes || 0;
   $("#set-theme").value = s.theme || "dark";
+  syncThemeSeg(s.theme);
   $("#set-auto-connect").checked = !!s.auto_connect;
   $("#set-auto-launch").checked = !!s.auto_launch;
   $("#set-close-tray").checked = s.close_to_tray !== false;
@@ -503,6 +505,54 @@ function applyTheme(theme) {
   document.body.dataset.theme = theme === "light" ? "light" : "dark";
 }
 
+const ACCENT_KEY = "flux-accent";
+
+function applyAccent(color, deep) {
+  if (!color) return;
+  document.body.style.setProperty("--accent", color);
+  document.body.style.setProperty("--accent-deep", deep || color);
+  try {
+    localStorage.setItem(ACCENT_KEY, JSON.stringify([color, deep || color]));
+  } catch (e) {}
+  document.querySelectorAll("#accent-swatches .swatch").forEach((b) => {
+    b.classList.toggle("on", b.dataset.color === color);
+  });
+}
+
+function initAccent() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(ACCENT_KEY) || "null");
+  } catch (e) {}
+  if (Array.isArray(saved) && saved[0]) applyAccent(saved[0], saved[1]);
+}
+
+function syncThemeSeg(theme) {
+  const v = theme === "light" ? "light" : "dark";
+  document.querySelectorAll("#theme-seg .seg-btn").forEach((b) => {
+    b.classList.toggle("on", b.dataset.themeVal === v);
+  });
+}
+
+document.querySelectorAll("#theme-seg .seg-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const v = btn.dataset.themeVal;
+    $("#set-theme").value = v;
+    applyTheme(v);
+    syncThemeSeg(v);
+    $("#settings-hint").textContent = "有未保存的修改。";
+  });
+});
+
+document.querySelectorAll("#accent-swatches .swatch").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    applyAccent(btn.dataset.color, btn.dataset.deep);
+  });
+});
+
+initAccent();
+syncThemeSeg(document.body.dataset.theme);
+
 /* ------------------------------------------------------------------ */
 /* navigation                                                          */
 /* ------------------------------------------------------------------ */
@@ -521,6 +571,8 @@ const PAGE_META = {
 function goto(page) {
   if (!PAGE_META[page]) return;
   app.page = page;
+  const scroller = document.querySelector(".content");
+  if (scroller) scroller.scrollTop = 0;
   $$(".nav-item").forEach((item) => item.classList.toggle("active", item.dataset.page === page));
   $$(".page").forEach((section) => section.classList.toggle("active", section.id === `page-${page}`));
   const [title, eyebrow] = PAGE_META[page];
@@ -879,9 +931,9 @@ class NodeList {
         </div>
         <div><span class="proto ${node.protocol}">${protoLabel(node.protocol)}</span></div>
         <div class="node-addr">${escapeHtml(node.server)}:${node.port}</div>
-        <div><span class="latency-pill ${latencyClassValue}">${latency}</span></div>
-        <div><span class="node-speed ${node.speed_bps >= 1024 * 1024 ? "fast" : ""}">${speedText(node.speed_bps)}</span></div>
-        <div><button class="star ${node.favorite ? "on" : ""}" data-action="favorite" data-id="${node.id}" title="收藏">${node.favorite ? "★" : "☆"}</button></div>
+        <div class="cell-latency"><span class="latency-pill ${latencyClassValue}">${latency}</span></div>
+        <div class="cell-speed"><span class="node-speed ${node.speed_bps >= 1024 * 1024 ? "fast" : ""}">${speedText(node.speed_bps)}</span></div>
+        <div class="cell-star"><button class="star ${node.favorite ? "on" : ""}" data-action="favorite" data-id="${node.id}" title="收藏">${node.favorite ? "★" : "☆"}</button></div>
       </div>`;
   }
 
@@ -1642,7 +1694,7 @@ function renderUnlock() {
   grid.innerHTML = UNLOCK_SERVICES.map(([id, name]) => {
     const item = unlockState[id] ?? {};
     const state = item.state ?? "idle";
-    const foot = item.latency ? `${item.latency} ms` : item.detail ? escapeHtml(item.detail) : "-- --";
+    const foot = item.latency ? `${item.latency} ms` : item.detail ? escapeHtml(item.detail) : "未检测";
     return `
       <div class="unlock-card ${state}">
         <div class="unlock-head">
@@ -1971,3 +2023,52 @@ function bindKeyboard() {
     if (event.key === "Escape") closeModal();
   });
 }
+let bingImages = [];
+let bingIndex = 0;
+
+async function loadBing() {
+  const card = $("#bing-card");
+  if (!card) return;
+  try {
+    const list = await invoke("bing_wallpapers", { count: 2 });
+    bingImages = Array.isArray(list) ? list : [];
+    bingIndex = 0;
+    renderBing();
+  } catch (error) {
+    $("#bing-title").textContent = "必应每日一图未获取";
+    card.title = `必应每日一图获取失败：${error}（点图重试）`;
+  }
+}
+
+function renderBing() {
+  const item = bingImages[bingIndex];
+  if (!item) return;
+  $("#bing-img").src = item.data;
+  const wall = $("#wall-img");
+  if (wall) {
+    wall.src = item.data;
+    wall.classList.add("on");
+  }
+  $("#bing-title").textContent = item.title || "必应每日一图";
+  const bingCard = $("#bing-card");
+  if (bingCard) bingCard.title = [item.title, item.copyright, item.date].filter(Boolean).join(" · ");
+  $("#bing-next").style.display = bingImages.length > 1 ? "" : "none";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const next = document.querySelector("#bing-next");
+  if (next) {
+    next.addEventListener("click", () => {
+      if (!bingImages.length) return;
+      bingIndex = (bingIndex + 1) % bingImages.length;
+      renderBing();
+    });
+  }
+  const card = document.querySelector("#bing-card");
+  if (card) {
+    card.addEventListener("click", (event) => {
+      if (event.target.closest("#bing-next")) return;
+      loadBing();
+    });
+  }
+});

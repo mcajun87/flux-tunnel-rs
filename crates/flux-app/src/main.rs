@@ -228,6 +228,7 @@ fn main() {
             commands::list_connections,
             commands::close_connection,
             commands::probe_unlock,
+            commands::bing_wallpapers,
             commands::quit_app,
         ])
         .build(tauri::generate_context!())

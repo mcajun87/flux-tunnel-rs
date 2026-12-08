@@ -1622,3 +1622,74 @@ pub async fn bootstrap(app: AppHandle) {
     }
     let _ = app.emit("ready", json!({}));
 }
+
+#[derive(Serialize)]
+pub struct BingImage {
+    pub data: String,
+    pub date: String,
+    pub title: String,
+    pub copyright: String,
+}
+
+#[tauri::command]
+pub async fn bing_wallpapers(app: AppHandle, count: Option<u8>) -> Result<Vec<BingImage>, String> {
+    use base64::Engine as _;
+    let n = count.unwrap_or(2).clamp(1, 4);
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let api = format!("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n={n}&mkt=zh-CN");
+    let body: Value = client
+        .get(&api)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json()
+        .await
+        .map_err(|e| e.to_string())?;
+    let images = body
+        .get("images")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if images.is_empty() {
+        return Err("必应接口没有返回图片".to_string());
+    }
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("bing");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for (index, img) in images.iter().enumerate() {
+        let date = img.get("startdate").and_then(Value::as_str).unwrap_or("").to_string();
+        let title = img.get("title").and_then(Value::as_str).unwrap_or("").to_string();
+        let copyright = img.get("copyright").and_then(Value::as_str).unwrap_or("").to_string();
+        let url = img.get("url").and_then(Value::as_str).unwrap_or("");
+        if url.is_empty() {
+            continue;
+        }
+        let cache = dir.join(format!("bing_{date}_{index}.jpg"));
+        if !cache.exists() {
+            let full = format!("https://www.bing.com{url}&w=1280&h=720&rs=1");
+            let bytes = client
+                .get(&full)
+                .send()
+                .await
+                .map_err(|e| e.to_string())?
+                .bytes()
+                .await
+                .map_err(|e| e.to_string())?;
+            std::fs::write(&cache, &bytes).map_err(|e| e.to_string())?;
+        }
+        let bytes = std::fs::read(&cache).map_err(|e| e.to_string())?;
+        let data = format!(
+            "data:image/jpeg;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(&bytes)
+        );
+        out.push(BingImage { data, date, title, copyright });
+    }
+    Ok(out)
+}

@@ -66,6 +66,12 @@
         </nav>
 
         <div class="sidebar-footer">
+          <div class="side-bing" id="bing-card" title="必应每日一图">
+            <img id="bing-img" alt="必应每日一图" />
+            <div class="side-bing-mask"></div>
+            <span class="side-bing-caption" id="bing-title">必应每日一图</span>
+            <button class="side-bing-next" id="bing-next" title="换一张">↻</button>
+          </div>
           <div class="side-speed">
             <div class="side-line"><span class="side-mark up">↑</span><span class="side-num up" id="side-up">0 B/s</span></div>
             <div class="side-line"><span class="side-mark down">↓</span><span class="side-num down" id="side-down">0 B/s</span></div>
@@ -84,6 +90,10 @@
       </aside>
 
       <main class="main">
+        <div class="app-wall" id="app-wall">
+          <img id="wall-img" alt="必应每日一图" />
+          <div class="app-wall-mask"></div>
+        </div>
         <header class="topbar">
           <div class="topbar-title">
             <div class="page-eyebrow" id="page-eyebrow">OVERVIEW</div>
@@ -367,6 +377,7 @@
 
           <section class="page" id="page-settings">
             <div class="settings-wrap">
+              <div class="settings-col">
               <div class="setting-group card">
                 <div class="group-head"><h4>连接</h4><p>流量怎么出去、系统代理由谁接管</p></div>
                 <div class="setting-row">
@@ -413,7 +424,110 @@
                   <div class="setting-ctrl"><input type="checkbox" id="set-close-tray" class="checkbox" checked /></div>
                 </div>
               </div>
-
+              <div class="setting-group card">
+                <div class="group-head"><h4>兜底内核 Xray</h4><p>mihomo 建不出的协议交给它</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">启用 Xray 兜底</div>
+                    <div class="setting-desc">节点本身有问题时，用 Xray 单独起一个本地端口当备用出口</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-xray-enabled" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">Xray 路径</div>
+                    <div class="setting-desc">留空就用内核目录里的 xray.exe</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input text" id="set-xray-path" placeholder="留空自动查找 xray.exe" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">Xray 本地端口</div>
+                    <div class="setting-desc">Xray 兜底出口的 socks 端口，0 表示混合端口 +1</div>
+                  </div>
+                  <div class="setting-ctrl"><input class="input num" id="set-xray-port" type="number" min="0" max="65535" placeholder="0 = 混合端口 +1" /></div>
+                </div>
+                <div class="setting-row stack">
+                  <div class="setting-text">
+                    <div class="setting-title">按协议指定内核</div>
+                    <div class="setting-desc">自动 = 默认交给 mihomo，建不出配置时才用 Xray。Hysteria2 / TUIC / WireGuard 只有 mihomo 支持，固定走 mihomo</div>
+                  </div>
+                  <div class="core-map" id="core-map"></div>
+                </div>
+              </div>
+              <div class="setting-group card">
+                <div class="group-head"><h4>路由</h4><p>哪些走代理、哪些直连</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">分流策略</div>
+                    <div class="setting-desc">绕过大陆 = 国内直连、其余代理；黑名单 = 只有规则点名的域名走代理；全局 = 除局域网外全部走代理</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <select class="select" id="set-route-profile">
+                      <option value="bypass">绕过大陆（Whitelist）</option>
+                      <option value="blacklist">黑名单（Blacklist）</option>
+                      <option value="global">全局（Global）</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="setting-row stack">
+                  <div class="setting-text">
+                    <div class="setting-title">系统代理例外地址</div>
+                    <div class="setting-desc">命中这些地址时不走代理，分号分隔，留空用内置的局域网例外</div>
+                  </div>
+                  <textarea class="textarea" id="set-proxy-bypass" rows="3" placeholder="留空使用内置局域网例外"></textarea>
+                </div>
+              </div>
+              <div class="setting-group card">
+                <div class="group-head"><h4>外观与启动</h4><p>界面、开机与订阅节奏</p></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">主题</div>
+                    <div class="setting-desc">深色适合长时间挂着，浅色在白天更清楚</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <div class="theme-seg" id="theme-seg"><button type="button" class="seg-btn" data-theme-val="light">白色</button><button type="button" class="seg-btn" data-theme-val="dark">黑色</button></div>
+                    <select class="select" id="set-theme" style="display:none"><option value="dark">深色</option><option value="light">浅色</option></select>
+                  </div>
+                </div>
+                                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">主题色</div>
+                    <div class="setting-desc">按钮、开关、选中状态和图表线条都跟着这个颜色走</div>
+                  </div>
+                  <div class="setting-ctrl"><div class="swatches" id="accent-swatches"><button type="button" class="swatch" data-color="#2f7ef7" data-deep="#1e6fe8" style="background:#2f7ef7" title="蓝"></button><button type="button" class="swatch" data-color="#22c55e" data-deep="#16a34a" style="background:#22c55e" title="绿"></button><button type="button" class="swatch" data-color="#8b5cf6" data-deep="#7c3aed" style="background:#8b5cf6" title="紫"></button><button type="button" class="swatch" data-color="#f97316" data-deep="#ea580c" style="background:#f97316" title="橙"></button><button type="button" class="swatch" data-color="#ef4444" data-deep="#dc2626" style="background:#ef4444" title="红"></button><button type="button" class="swatch" data-color="#06b6d4" data-deep="#0891b2" style="background:#06b6d4" title="青"></button></div></div>
+                </div>
+<div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">启动时自动连接</div>
+                    <div class="setting-desc">打开软件就自动启动内核</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-auto-connect" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">开机自启</div>
+                    <div class="setting-desc">写进 Windows 启动项，开机后静默驻留托盘</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-auto-launch" class="checkbox" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">订阅自动更新间隔</div>
+                    <div class="setting-desc">每隔多少小时重拉一次订阅，节点会自己变新</div>
+                  </div>
+                  <div class="setting-ctrl"><span class="unit">小时</span><input class="input num" id="set-sub-interval" type="number" min="1" max="168" /></div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">本地崩溃取证</div>
+                    <div class="setting-desc">崩溃时在数据目录 crash/ 下留调用栈，只写本地、不会上传</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-crash-dump" class="checkbox" /></div>
+                </div>
+              </div>
+              </div>
+              <div class="settings-col">
               <div class="setting-group card">
                 <div class="group-head"><h4>内核与端口</h4><p>mihomo 监听在哪里、启动时加载多少节点</p></div>
                 <div class="setting-row">
@@ -453,7 +567,7 @@
                     <div class="setting-title">引擎路径</div>
                     <div class="setting-desc">留空就用安装目录里的 mihomo.exe</div>
                   </div>
-                  <div class="setting-ctrl"><input class="input text" id="set-engine-path" placeholder="留空自动查找 resources/engine/mihomo.exe" /></div>
+                  <div class="setting-ctrl"><input class="input text" id="set-engine-path" placeholder="留空自动查找 mihomo.exe" /></div>
                 </div>
                 <div class="setting-row">
                   <div class="setting-text">
@@ -463,39 +577,6 @@
                   <div class="setting-ctrl"><input class="input num" id="set-max-nodes" type="number" min="0" placeholder="0 表示全部" /></div>
                 </div>
               </div>
-
-              <div class="setting-group card">
-                <div class="group-head"><h4>兜底内核 Xray</h4><p>mihomo 建不出的协议交给它</p></div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">启用 Xray 兜底</div>
-                    <div class="setting-desc">节点本身有问题时，用 Xray 单独起一个本地端口当备用出口</div>
-                  </div>
-                  <div class="setting-ctrl"><input type="checkbox" id="set-xray-enabled" class="checkbox" /></div>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">Xray 路径</div>
-                    <div class="setting-desc">留空就用内核目录里的 xray.exe</div>
-                  </div>
-                  <div class="setting-ctrl"><input class="input text" id="set-xray-path" placeholder="留空自动查找内核目录下的 xray.exe" /></div>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">Xray 本地端口</div>
-                    <div class="setting-desc">Xray 兜底出口的 socks 端口，0 表示混合端口 +1</div>
-                  </div>
-                  <div class="setting-ctrl"><input class="input num" id="set-xray-port" type="number" min="0" max="65535" placeholder="0 = 混合端口 +1" /></div>
-                </div>
-                <div class="setting-row stack">
-                  <div class="setting-text">
-                    <div class="setting-title">按协议指定内核</div>
-                    <div class="setting-desc">自动 = 默认交给 mihomo，建不出配置时才用 Xray。Hysteria2 / TUIC / WireGuard 只有 mihomo 支持，固定走 mihomo</div>
-                  </div>
-                  <div class="core-map" id="core-map"></div>
-                </div>
-              </div>
-
               <div class="setting-group card">
                 <div class="group-head"><h4>DNS</h4><p>国内直接解析，国外走加密 DNS</p></div>
                 <div class="setting-row">
@@ -547,31 +628,6 @@
                   <textarea class="textarea" id="set-dns-hosts" rows="4" placeholder="domain ip1 ip2&#10;example.com 1.2.3.4"></textarea>
                 </div>
               </div>
-
-              <div class="setting-group card">
-                <div class="group-head"><h4>路由</h4><p>哪些走代理、哪些直连</p></div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">分流策略</div>
-                    <div class="setting-desc">绕过大陆 = 国内直连、其余代理；黑名单 = 只有规则点名的域名走代理；全局 = 除局域网外全部走代理</div>
-                  </div>
-                  <div class="setting-ctrl">
-                    <select class="select" id="set-route-profile">
-                      <option value="bypass">绕过大陆（Whitelist）</option>
-                      <option value="blacklist">黑名单（Blacklist）</option>
-                      <option value="global">全局（Global）</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="setting-row stack">
-                  <div class="setting-text">
-                    <div class="setting-title">系统代理例外地址</div>
-                    <div class="setting-desc">命中这些地址时不走代理，分号分隔，留空用内置的局域网例外</div>
-                  </div>
-                  <textarea class="textarea" id="set-proxy-bypass" rows="3" placeholder="留空使用内置局域网例外"></textarea>
-                </div>
-              </div>
-
               <div class="setting-group card">
                 <div class="group-head"><h4>测速</h4><p>怎么判断一个节点能用、快不快</p></div>
                 <div class="setting-row">
@@ -622,48 +678,6 @@
                   <div class="setting-ctrl"><input class="input text" id="set-info-url" placeholder="https://www.cloudflare.com/cdn-cgi/trace" /></div>
                 </div>
               </div>
-
-              <div class="setting-group card">
-                <div class="group-head"><h4>外观与启动</h4><p>界面、开机与订阅节奏</p></div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">主题</div>
-                    <div class="setting-desc">深色适合长时间挂着，浅色在白天更清楚</div>
-                  </div>
-                  <div class="setting-ctrl">
-                    <select class="select" id="set-theme"><option value="dark">深色</option><option value="light">浅色</option></select>
-                  </div>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">启动时自动连接</div>
-                    <div class="setting-desc">打开软件就自动启动内核</div>
-                  </div>
-                  <div class="setting-ctrl"><input type="checkbox" id="set-auto-connect" class="checkbox" /></div>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">开机自启</div>
-                    <div class="setting-desc">写进 Windows 启动项，开机后静默驻留托盘</div>
-                  </div>
-                  <div class="setting-ctrl"><input type="checkbox" id="set-auto-launch" class="checkbox" /></div>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">订阅自动更新间隔</div>
-                    <div class="setting-desc">每隔多少小时重拉一次订阅，节点会自己变新</div>
-                  </div>
-                  <div class="setting-ctrl"><span class="unit">小时</span><input class="input num" id="set-sub-interval" type="number" min="1" max="168" /></div>
-                </div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">本地崩溃取证</div>
-                    <div class="setting-desc">崩溃时在数据目录 crash/ 下留调用栈，只写本地、不会上传</div>
-                  </div>
-                  <div class="setting-ctrl"><input type="checkbox" id="set-crash-dump" class="checkbox" /></div>
-                </div>
-              </div>
-
               <div class="setting-group card about-card">
                 <div class="group-head"><h4>关于</h4><p>版本与运行环境</p></div>
                 <div class="setting-row">
@@ -687,6 +701,7 @@
                   </div>
                   <div class="setting-ctrl"><button class="btn ghost small" id="about-data-btn">打开</button></div>
                 </div>
+              </div>
               </div>
             </div>
             <div class="save-bar">
