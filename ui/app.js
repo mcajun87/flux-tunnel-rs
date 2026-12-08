@@ -232,7 +232,7 @@ function renderEngine() {
   const pillTitle = $("#engine-pill-title");
   const pillSub = $("#engine-pill-sub");
   const topText = $("#top-status-text");
-  dot.className = `dot ${status}`;
+  if (dot) dot.className = `dot ${status}`;
   topDot.className = `dot ${status}`;
   const labels = {
     running: ["已连接", `混合端口 ${engine?.mixed_port || "—"}`],
@@ -242,8 +242,8 @@ function renderEngine() {
     error: ["引擎错误", engine?.error || "启动失败"],
   };
   const [title, sub] = labels[status] || labels.stopped;
-  pillTitle.textContent = title;
-  pillSub.textContent = sub;
+  if (pillTitle) pillTitle.textContent = title;
+  if (pillSub) pillSub.textContent = sub;
   topText.textContent = title;
   $("#top-toggle").textContent =
     status === "running" ? "停止" : status === "starting" ? "连接中…" : "启动";
@@ -292,14 +292,22 @@ function renderHome() {
 function renderStats() {
   const stats = app.state?.stats;
   if (!stats) return;
-  $("#stat-total").textContent = fmtNum(stats.total);
-  $("#stat-supported").textContent = fmtNum(stats.supported);
-  $("#stat-alive").textContent = fmtNum(stats.alive);
-  $("#stat-tested").textContent = fmtNum(stats.tested);
-  $("#stat-subs").textContent = fmtNum(stats.subscriptions);
-  $("#stat-countries").textContent = fmtNum(stats.countries);
-  $("#stat-favorites").textContent = fmtNum(stats.favorites);
-  $("#nav-node-count").textContent = stats.total > 999 ? `${Math.round(stats.total / 1000)}k` : fmtNum(stats.total);
+  const set = (sel, val) => {
+    const el = $(sel);
+    if (el) el.textContent = val;
+  };
+  set("#stat-total", fmtNum(stats.total));
+  set("#stat-supported", fmtNum(stats.supported));
+  set("#stat-alive", fmtNum(stats.alive));
+  set("#stat-tested", fmtNum(stats.tested));
+  set("#stat-subs", fmtNum(stats.subscriptions));
+  set("#stat-countries", fmtNum(stats.countries));
+  set("#stat-favorites", fmtNum(stats.favorites));
+  set("#side-node-total", fmtNum(stats.total));
+  set(
+    "#nav-node-count",
+    stats.total > 999 ? `${Math.round(stats.total / 1000)}k` : fmtNum(stats.total)
+  );
 }
 
 function renderSubscriptions() {
@@ -503,9 +511,11 @@ const PAGE_META = {
   home: ["首页", "OVERVIEW"],
   proxies: ["代理节点", "PROXIES"],
   subscriptions: ["订阅", "SUBSCRIPTIONS"],
+  connections: ["连接", "CONNECTIONS"],
   rules: ["规则", "ROUTING"],
-  settings: ["设置", "SETTINGS"],
   logs: ["日志", "LOGS"],
+  tests: ["测试", "UNLOCK"],
+  settings: ["设置", "SETTINGS"],
 };
 
 function goto(page) {
@@ -517,14 +527,20 @@ function goto(page) {
   $("#page-title").textContent = title;
   $("#page-eyebrow").textContent = eyebrow;
   if (page === "proxies" && app.nodeList) app.nodeList.ensureLoaded();
+  if (page === "connections") loadConnections();
   if (page === "settings") refreshSysProxyState();
   if (page === "logs") renderLogs();
+  if (page === "tests") renderUnlock();
 }
 
 function bindNavigation() {
   $$(".nav-item").forEach((item) => item.addEventListener("click", () => goto(item.dataset.page)));
   $("#go-proxies").addEventListener("click", () => goto("proxies"));
   $("#empty-go-sub").addEventListener("click", () => goto("subscriptions"));
+  const topSettings = $("#top-settings");
+  if (topSettings) topSettings.addEventListener("click", () => goto("settings"));
+  bindConnections();
+  bindUnlock();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1513,6 +1529,173 @@ function renderLogs() {
   if ($("#log-autoscroll")?.checked) list.scrollTop = list.scrollHeight;
 }
 
+/* ------------------------------------------------------------------ */
+/* connections                                                         */
+/* ------------------------------------------------------------------ */
+
+function fmtDuration(start) {
+  const time = Date.parse(start);
+  if (!time) return "--";
+  const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+async function loadConnections() {
+  const list = $("#conn-list");
+  if (!list) return;
+  let data;
+  try {
+    data = await invoke("list_connections");
+  } catch (error) {
+    list.innerHTML = `<div class="empty-hint">${escapeHtml(String(error))}</div>`;
+    return;
+  }
+  const rows = data?.connections ?? [];
+  const sub = $("#conn-sub");
+  if (sub) {
+    sub.textContent = `${rows.length} 条连接 · ↑${fmtBytes(data?.uploadTotal ?? 0)} ↓${fmtBytes(data?.downloadTotal ?? 0)}`;
+  }
+  list.innerHTML = rows.length
+    ? rows
+        .map(
+          (item) => `
+      <div class="conn-row">
+        <span class="conn-host" title="${escapeHtml(item.dest || "")}">${escapeHtml(item.host || "--")}</span>
+        <span class="conn-rule">${escapeHtml(item.rule || "--")}</span>
+        <span class="conn-chain" title="${escapeHtml(item.chains || "")}">${escapeHtml(item.chains || "--")}</span>
+        <span class="conn-num">${fmtBytes(item.upload || 0)}</span>
+        <span class="conn-num">${fmtBytes(item.download || 0)}</span>
+        <span class="conn-num">${fmtDuration(item.start)}</span>
+        <button class="icon-btn conn-kill" data-id="${escapeHtml(item.id || "")}" title="关闭连接">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>`,
+        )
+        .join("")
+    : '<div class="empty-hint">暂无活跃连接</div>';
+}
+
+function bindConnections() {
+  const refresh = $("#conn-refresh");
+  if (refresh) refresh.addEventListener("click", loadConnections);
+  const closeAll = $("#conn-close-all");
+  if (closeAll) {
+    closeAll.addEventListener("click", async () => {
+      try {
+        await invoke("close_connection", { id: null });
+        toast("已关闭全部连接", "ok");
+      } catch (error) {
+        toast(String(error), "error");
+      }
+      loadConnections();
+    });
+  }
+  const list = $("#conn-list");
+  if (list) {
+    list.addEventListener("click", async (event) => {
+      const button = event.target.closest(".conn-kill");
+      if (!button) return;
+      try {
+        await invoke("close_connection", { id: button.dataset.id });
+      } catch (error) {
+        toast(String(error), "error");
+      }
+      loadConnections();
+    });
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* unlock test                                                         */
+/* ------------------------------------------------------------------ */
+
+const UNLOCK_SERVICES = [
+  ["bilibili_cn", "哔哩哔哩大陆"],
+  ["bilibili_hk", "哔哩哔哩港澳台"],
+  ["bahamut", "Bahamut Anime"],
+  ["chatgpt", "ChatGPT Web"],
+  ["claude", "Claude"],
+  ["disney", "Disney+"],
+  ["gemini", "Gemini"],
+  ["muse", "Muse AI"],
+  ["netflix", "Netflix"],
+  ["prime", "Prime Video"],
+  ["spotify", "Spotify"],
+  ["tiktok", "TikTok"],
+  ["youtube", "YouTube Premium"],
+];
+
+const unlockState = {};
+
+const UNLOCK_LABELS = {
+  idle: "待检测",
+  running: "检测中",
+  unlocked: "解锁",
+  restricted: "受限",
+  failed: "失败",
+};
+
+function renderUnlock() {
+  const grid = $("#unlock-grid");
+  if (!grid) return;
+  grid.innerHTML = UNLOCK_SERVICES.map(([id, name]) => {
+    const item = unlockState[id] ?? {};
+    const state = item.state ?? "idle";
+    const foot = item.latency ? `${item.latency} ms` : item.detail ? escapeHtml(item.detail) : "-- --";
+    return `
+      <div class="unlock-card ${state}">
+        <div class="unlock-head">
+          <span class="unlock-name">${name}</span>
+          <button class="unlock-refresh" data-service="${id}" title="重新检测">
+            <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+          </button>
+        </div>
+        <span class="unlock-pill ${state}">${UNLOCK_LABELS[state] ?? "待检测"}</span>
+        <div class="unlock-foot">${foot}</div>
+      </div>`;
+  }).join("");
+}
+
+async function runUnlock(id) {
+  unlockState[id] = { state: "running" };
+  renderUnlock();
+  try {
+    const result = await invoke("probe_unlock", { service: id });
+    unlockState[id] = { state: result.state, latency: result.latency, detail: result.detail };
+  } catch (error) {
+    unlockState[id] = { state: "failed", detail: String(error) };
+  }
+  renderUnlock();
+}
+
+async function runUnlockAll() {
+  const button = $("#unlock-all");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "检测中…";
+  }
+  await Promise.all(UNLOCK_SERVICES.map(([id]) => runUnlock(id)));
+  if (button) {
+    button.disabled = false;
+    button.textContent = "测试全部";
+  }
+}
+
+function bindUnlock() {
+  const grid = $("#unlock-grid");
+  if (grid) {
+    renderUnlock();
+    grid.addEventListener("click", (event) => {
+      const button = event.target.closest(".unlock-refresh");
+      if (!button) return;
+      runUnlock(button.dataset.service);
+    });
+  }
+  const all = $("#unlock-all");
+  if (all) all.addEventListener("click", runUnlockAll);
+}
+
 function onTraffic(payload) {
   app.lastTraffic = payload;
   app.traffic.push({ down: payload.downloadSpeed || 0, up: payload.uploadSpeed || 0 });
@@ -1521,6 +1704,16 @@ function onTraffic(payload) {
   $("#traffic-up").textContent = fmtSpeed(payload.uploadSpeed || 0);
   $("#traffic-down-total").textContent = fmtBytes(payload.downloadTotal || 0);
   $("#traffic-up-total").textContent = fmtBytes(payload.uploadTotal || 0);
+  const setUp = (sel, val) => {
+    const el = $(sel);
+    if (el) el.textContent = val;
+  };
+  setUp("#side-up", fmtSpeed(payload.uploadSpeed || 0));
+  setUp("#side-down", fmtSpeed(payload.downloadSpeed || 0));
+  setUp("#stat-up-speed", fmtSpeed(payload.uploadSpeed || 0));
+  setUp("#stat-down-speed", fmtSpeed(payload.downloadSpeed || 0));
+  setUp("#stat-up-total", fmtBytes(payload.uploadTotal || 0));
+  setUp("#stat-down-total", fmtBytes(payload.downloadTotal || 0));
   drawTrafficChart();
 }
 
@@ -1550,8 +1743,8 @@ function drawTrafficChart() {
   }
 
   const gradient = ctx.createLinearGradient(0, 0, 0, height);
-  gradient.addColorStop(0, "rgba(45,212,191,0.28)");
-  gradient.addColorStop(1, "rgba(45,212,191,0)");
+  gradient.addColorStop(0, "rgba(30,111,232,0.24)");
+  gradient.addColorStop(1, "rgba(30,111,232,0)");
   const step = width / Math.max(samples.length - 1, 1);
   ctx.beginPath();
   samples.forEach((sample, index) => {
@@ -1573,7 +1766,7 @@ function drawTrafficChart() {
     if (index === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
-  ctx.strokeStyle = "#2dd4bf";
+  ctx.strokeStyle = "#1e6fe8";
   ctx.lineWidth = 1.6;
   ctx.stroke();
 }

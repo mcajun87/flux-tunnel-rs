@@ -922,6 +922,169 @@ pub fn spawn_traffic_loop(app: AppHandle) {
     });
 }
 
+
+pub async fn list_connections(app: &AppHandle) -> Result<Value, String> {
+    let state = app.state::<AppState>();
+    let (status, controller_port, secret) = {
+        let engine = state.engine.lock().await;
+        (engine.status, engine.controller_port, engine.secret.clone())
+    };
+    if status != EngineStatus::Running {
+        return Ok(json!({ "connections": [], "uploadTotal": 0, "downloadTotal": 0 }));
+    }
+    let url = format!("http://127.0.0.1:{controller_port}/connections");
+    let response = state
+        .http
+        .get(&url)
+        .bearer_auth(&secret)
+        .timeout(Duration::from_secs(3))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("控制接口返回 {}", response.status()));
+    }
+    let value: Value = response.json().await.map_err(|error| error.to_string())?;
+    let mut list = Vec::new();
+    for item in value["connections"].as_array().cloned().unwrap_or_default() {
+        let host = item["metadata"]["host"].as_str().unwrap_or("").to_string();
+        let ip = item["metadata"]["destinationIP"].as_str().unwrap_or("").to_string();
+        let port = item["metadata"]["destinationPort"].as_str().unwrap_or("").to_string();
+        let dest = if ip.is_empty() {
+            String::new()
+        } else {
+            format!("{ip}:{port}")
+        };
+        list.push(json!({
+            "id": item["id"].as_str().unwrap_or(""),
+            "host": if host.is_empty() { dest.clone() } else { host },
+            "dest": dest,
+            "rule": item["rule"].as_str().unwrap_or("--"),
+            "chains": item["chains"]
+                .as_array()
+                .map(|list| list.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(" → "))
+                .unwrap_or_default(),
+            "upload": item["upload"].as_u64().unwrap_or(0),
+            "download": item["download"].as_u64().unwrap_or(0),
+            "start": item["start"].as_str().unwrap_or(""),
+            "network": item["metadata"]["network"].as_str().unwrap_or(""),
+        }));
+    }
+    Ok(json!({
+        "connections": list,
+        "uploadTotal": value["uploadTotal"].as_u64().unwrap_or(0),
+        "downloadTotal": value["downloadTotal"].as_u64().unwrap_or(0),
+    }))
+}
+
+pub async fn close_connection(app: &AppHandle, id: Option<String>) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let (status, controller_port, secret) = {
+        let engine = state.engine.lock().await;
+        (engine.status, engine.controller_port, engine.secret.clone())
+    };
+    if status != EngineStatus::Running {
+        return Ok(());
+    }
+    let url = match id {
+        Some(value) if !value.is_empty() => {
+            format!("http://127.0.0.1:{controller_port}/connections/{value}")
+        }
+        _ => format!("http://127.0.0.1:{controller_port}/connections"),
+    };
+    let response = state
+        .http
+        .delete(&url)
+        .bearer_auth(&secret)
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("关闭连接失败 {}", response.status()));
+    }
+    Ok(())
+}
+
+fn classify_unlock(kind: &str, code: u16, body: &str) -> (&'static str, String) {
+    if kind == "trace" {
+        let loc = body
+            .lines()
+            .find_map(|line| line.strip_prefix("loc="))
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if loc.is_empty() {
+            return ("failed", "无法解析出口地区".to_string());
+        }
+        if loc == "CN" {
+            return ("restricted", format!("出口地区 {loc}"));
+        }
+        return ("unlocked", format!("出口地区 {loc}"));
+    }
+    match code {
+        200 | 204 | 301 | 302 | 303 => ("unlocked", String::new()),
+        403 | 451 => ("restricted", format!("HTTP {code}")),
+        _ => ("failed", format!("HTTP {code}")),
+    }
+}
+
+pub async fn probe_unlock(app: &AppHandle, service: String) -> Result<Value, String> {
+    let state = app.state::<AppState>();
+    let mixed_port = {
+        let engine = state.engine.lock().await;
+        engine.mixed_port
+    };
+    let proxy = reqwest::Proxy::all(format!("http://127.0.0.1:{mixed_port}"))
+        .map_err(|error| error.to_string())?;
+    let client = reqwest::Client::builder()
+        .proxy(proxy)
+        .danger_accept_invalid_certs(true)
+        .timeout(Duration::from_secs(10))
+        .user_agent(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        )
+        .build()
+        .map_err(|error| error.to_string())?;
+    let (url, kind) = match service.as_str() {
+        "bilibili_cn" => ("https://www.bilibili.com/", "page"),
+        "bilibili_hk" => ("https://www.bilibili.com/", "page"),
+        "bahamut" => ("https://ani.gamer.com.tw/", "page"),
+        "chatgpt" => ("https://chatgpt.com/cdn-cgi/trace", "trace"),
+        "claude" => ("https://claude.ai/cdn-cgi/trace", "trace"),
+        "disney" => ("https://www.disneyplus.com/", "page"),
+        "gemini" => ("https://gemini.google.com/", "page"),
+        "muse" => ("https://www.museasia.com/", "page"),
+        "netflix" => ("https://www.netflix.com/title/81280792", "page"),
+        "prime" => ("https://www.primevideo.com/", "page"),
+        "spotify" => ("https://open.spotify.com/", "page"),
+        "tiktok" => ("https://www.tiktok.com/", "page"),
+        "youtube" => ("https://www.youtube.com/premium", "page"),
+        other => return Err(format!("未知服务：{other}")),
+    };
+    let started = std::time::Instant::now();
+    match client.get(url).send().await {
+        Ok(response) => {
+            let code = response.status().as_u16();
+            let body = response.text().await.unwrap_or_default();
+            let (state_text, detail) = classify_unlock(kind, code, &body);
+            Ok(json!({
+                "service": service,
+                "state": state_text,
+                "code": code,
+                "latency": started.elapsed().as_millis() as u64,
+                "detail": detail,
+            }))
+        }
+        Err(error) => Ok(json!({
+            "service": service,
+            "state": "failed",
+            "code": 0,
+            "latency": started.elapsed().as_millis() as u64,
+            "detail": error.to_string(),
+        })),
+    }
+}
+
 pub async fn engine_info(app: &AppHandle) -> EngineInfo {
     let state = app.state::<AppState>();
     let engine = state.engine.lock().await;

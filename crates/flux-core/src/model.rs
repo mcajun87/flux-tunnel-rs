@@ -262,7 +262,7 @@ impl Default for Settings {
             test_concurrency: 32,
             current_info_url: "https://www.cloudflare.com/cdn-cgi/trace".to_string(),
             max_engine_nodes: 0,
-            theme: "dark".to_string(),
+            theme: "light".to_string(),
             language: "zh".to_string(),
             subscription_interval_hours: 6,
             silent_start: false,

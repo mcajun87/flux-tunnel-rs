@@ -1419,6 +1419,21 @@ pub async fn clear_logs(app: AppHandle, state: State<'_, AppState>) -> Result<()
 }
 
 #[tauri::command]
+pub async fn list_connections(app: AppHandle) -> Result<serde_json::Value, String> {
+    engine::list_connections(&app).await
+}
+
+#[tauri::command]
+pub async fn close_connection(app: AppHandle, id: Option<String>) -> Result<(), String> {
+    engine::close_connection(&app, id).await
+}
+
+#[tauri::command]
+pub async fn probe_unlock(app: AppHandle, service: String) -> Result<serde_json::Value, String> {
+    engine::probe_unlock(&app, service).await
+}
+
+#[tauri::command]
 pub async fn open_data_dir(state: State<'_, AppState>) -> Result<(), String> {
     let path = state.paths.data_dir.clone();
     open_path(&path)

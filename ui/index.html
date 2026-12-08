@@ -43,27 +43,33 @@
             <svg viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H20v16H6.5A2.5 2.5 0 0 1 4 17.5v-11z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
             <span>订阅</span>
           </button>
+          <button class="nav-item" data-page="connections">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.6 3 14.4 0 18M12 3c-3 3.6-3 14.4 0 18"/></svg>
+            <span>连接</span>
+          </button>
           <button class="nav-item" data-page="rules">
             <svg viewBox="0 0 24 24"><path d="M4 5h16M6 10h12M8 15h8M10 20h4"/><path d="m17 15 3 3-3 3" opacity=".6"/></svg>
             <span>规则</span>
-          </button>
-          <button class="nav-item" data-page="settings">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7h.03A1.7 1.7 0 0 0 10.06 3.1V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9v.03a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
-            <span>设置</span>
           </button>
           <button class="nav-item" data-page="logs">
             <svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
             <span>日志</span>
           </button>
+          <button class="nav-item" data-page="tests">
+            <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 1 1 8 0v4"/></svg>
+            <span>测试</span>
+          </button>
+          <button class="nav-item" data-page="settings">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.3a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.7 15a1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.7 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.7h.03A1.7 1.7 0 0 0 10.06 3.1V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.3 9v.03a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.03z"/></svg>
+            <span>设置</span>
+          </button>
         </nav>
 
         <div class="sidebar-footer">
-          <div class="engine-pill" id="engine-pill">
-            <span class="dot" id="engine-dot"></span>
-            <div>
-              <div class="engine-pill-title" id="engine-pill-title">已停止</div>
-              <div class="engine-pill-sub" id="engine-pill-sub">引擎未运行</div>
-            </div>
+          <div class="side-speed">
+            <div class="side-line"><span class="side-mark up">↑</span><span class="side-num up" id="side-up">0 B/s</span></div>
+            <div class="side-line"><span class="side-mark down">↓</span><span class="side-num down" id="side-down">0 B/s</span></div>
+            <div class="side-line"><span class="side-mark gray">◈</span><span class="side-num" id="side-node-total">0</span></div>
           </div>
           <div class="footer-actions">
             <button class="icon-btn" id="open-data" title="打开数据目录">
@@ -79,7 +85,7 @@
 
       <main class="main">
         <header class="topbar">
-          <div>
+          <div class="topbar-title">
             <div class="page-eyebrow" id="page-eyebrow">OVERVIEW</div>
             <h2 class="page-title" id="page-title">首页</h2>
           </div>
@@ -89,6 +95,9 @@
               <span id="top-status-text">未连接</span>
             </div>
             <button class="btn ghost small" id="top-toggle">启动</button>
+            <button class="icon-btn" id="top-settings" title="设置">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+            </button>
           </div>
         </header>
 
@@ -130,25 +139,47 @@
             </div>
 
             <div class="stat-grid">
-              <div class="card stat">
-                <div class="stat-label">节点总数</div>
-                <div class="stat-value" id="stat-total">0</div>
-                <div class="stat-sub"><span id="stat-supported">0</span> 个可代理</div>
+              <div class="card stat tone-orange">
+                <div class="stat-ic"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div>
+                <div class="stat-body">
+                  <div class="stat-label">上传速度</div>
+                  <div class="stat-value up" id="stat-up-speed">0 B/s</div>
+                </div>
               </div>
-              <div class="card stat">
-                <div class="stat-label">可用节点</div>
-                <div class="stat-value accent" id="stat-alive">0</div>
-                <div class="stat-sub">已测 <span id="stat-tested">0</span> 个</div>
+              <div class="card stat tone-blue">
+                <div class="stat-ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></div>
+                <div class="stat-body">
+                  <div class="stat-label">下载速度</div>
+                  <div class="stat-value down" id="stat-down-speed">0 B/s</div>
+                </div>
               </div>
-              <div class="card stat">
-                <div class="stat-label">订阅</div>
-                <div class="stat-value" id="stat-subs">0</div>
-                <div class="stat-sub"><span id="stat-countries">0</span> 个国家 / 地区</div>
+              <div class="card stat tone-green">
+                <div class="stat-ic"><svg viewBox="0 0 24 24"><path d="M9 17H7a4 4 0 0 1 0-8h2M15 9h2a4 4 0 1 1 0 8h-2M8 13h8"/></svg></div>
+                <div class="stat-body">
+                  <div class="stat-label">可用节点</div>
+                  <div class="stat-value" id="stat-alive">0</div>
+                </div>
               </div>
-              <div class="card stat">
-                <div class="stat-label">收藏</div>
-                <div class="stat-value" id="stat-favorites">0</div>
-                <div class="stat-sub">点击节点星标收藏</div>
+              <div class="card stat tone-orange">
+                <div class="stat-ic"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></div>
+                <div class="stat-body">
+                  <div class="stat-label">上传量</div>
+                  <div class="stat-value up" id="stat-up-total">0 B</div>
+                </div>
+              </div>
+              <div class="card stat tone-blue">
+                <div class="stat-ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></svg></div>
+                <div class="stat-body">
+                  <div class="stat-label">下载量</div>
+                  <div class="stat-value down" id="stat-down-total">0 B</div>
+                </div>
+              </div>
+              <div class="card stat tone-red">
+                <div class="stat-ic"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
+                <div class="stat-body">
+                  <div class="stat-label">节点总数</div>
+                  <div class="stat-value" id="stat-total">0</div>
+                </div>
               </div>
             </div>
 
@@ -200,6 +231,7 @@
           <section class="page" id="page-proxies">
             <div class="card table-card">
               <div class="toolbar">
+                <div class="toolbar-group">
                 <div class="search-box">
                   <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
                   <input id="node-search" placeholder="搜索节点、地址、国家… (Ctrl+K)" />
@@ -229,11 +261,13 @@
                   <option value="country">国家</option>
                 </select>
                 <button class="chip" id="fav-filter">★ 收藏</button>
-                <div class="flex-spacer"></div>
-                <button class="btn ghost small" id="test-visible">测速当前列表</button>
+                </div>
+                <div class="toolbar-actions">
+                <button class="btn ghost small" id="test-visible">测速当前</button>
                 <button class="btn ghost small" id="test-speed-visible" title="先测延迟，再对最优的 8 个节点实测下载速度">测延迟+速度</button>
-                <button class="btn ghost small" id="test-all" title="对全部节点测延迟，不受 200 / 500 上限限制">测全部节点</button>
+                <button class="btn ghost small" id="test-all" title="对全部节点测延迟，不受 200 / 500 上限限制">测全部</button>
                 <button class="btn primary small" id="test-fastest">自动选最快</button>
+                </div>
               </div>
               <div class="list-head">
                 <span></span><span>节点</span><span>协议</span><span>地址</span><span>延迟</span><span>速度</span><span></span>
@@ -259,12 +293,15 @@
           </section>
 
           <section class="page" id="page-subscriptions">
-            <div class="section-head">
-              <div>
-                <h3>订阅管理</h3>
-                <p>支持 Base64 / 明文节点列表，自动尝试镜像与 GitHub API，内置 v2rayN 风格多订阅管理。</p>
+            <div class="page-head">
+              <span class="head-icon">
+                <svg viewBox="0 0 24 24"><path d="M20 17.5A4.5 4.5 0 0 0 17.5 10h-1.3A7 7 0 1 0 6 17.9"/><path d="M12 16v-4M12 12l3-1"/></svg>
+              </span>
+              <div class="head-text">
+                <div class="head-title">订阅</div>
+                <div class="head-sub">支持 Base64 / 明文节点列表，自动尝试镜像与 GitHub API，内置 v2rayN 风格多订阅管理。</div>
               </div>
-              <div class="section-actions">
+              <div class="head-actions">
                 <button class="btn ghost" id="refresh-all-direct" title="不经过代理直接拉取全部订阅">全部·直连更新</button>
                 <button class="btn ghost" id="refresh-all-proxy" title="经本地混合端口拉取全部订阅">全部·代理更新</button>
                 <button class="btn ghost" id="import-file-btn">导入本地文件</button>
@@ -280,34 +317,42 @@
           </section>
 
           <section class="page" id="page-rules">
-            <div class="section-head">
-              <div>
-                <h3>分流规则</h3>
-                <p>规则自上而下匹配，命中后使用对应出口；未命中时走 PROXY 组（全局模式下全部走 PROXY）。</p>
+            <div class="page-head">
+              <span class="head-icon">
+                <svg viewBox="0 0 24 24"><path d="M4 6h10M20 6h0"/><path d="M4 12h6M20 12h0"/><circle cx="16" cy="6" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="8" cy="18" r="2"/><path d="M4 18h2M14 18h6"/></svg>
+              </span>
+              <div class="head-text">
+                <div class="head-title">规则</div>
+                <div class="head-sub">规则自上而下匹配，命中后使用对应出口；未命中时走 PROXY 组（全局模式下全部走 PROXY）。</div>
               </div>
             </div>
             <div class="mode-grid" id="rule-mode-grid">
               <button class="mode-card" data-mode="rule">
-                <div class="mode-icon">⌁</div>
+                <div class="mode-icon"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="M8 12h3a2 2 0 0 0 2-2v0a4 4 0 0 1 4-2M8 12h3a2 2 0 0 1 2 2v0a4 4 0 0 0 4 2"/></svg></div>
                 <div class="mode-title">规则模式</div>
                 <div class="mode-desc">国内直连、私有地址直连，其余走代理</div>
               </button>
               <button class="mode-card" data-mode="global">
-                <div class="mode-icon">◎</div>
+                <div class="mode-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/></svg></div>
                 <div class="mode-title">全局模式</div>
                 <div class="mode-desc">所有流量都经过当前节点</div>
               </button>
               <button class="mode-card" data-mode="direct">
-                <div class="mode-icon">→</div>
+                <div class="mode-icon"><svg viewBox="0 0 24 24"><path d="M4 12h11M11 7l5 5-5 5"/><path d="M19 5v14"/></svg></div>
                 <div class="mode-title">直连模式</div>
                 <div class="mode-desc">不经过代理，仅保留本地监听</div>
               </button>
             </div>
             <div class="card">
               <div class="card-head">
-                <div>
-                  <div class="card-title">自定义规则</div>
-                  <div class="card-sub">每行一条 Clash 规则，例如 <code>DOMAIN-SUFFIX,openai.com,PROXY</code></div>
+                <div class="card-head-main">
+                  <span class="card-icon">
+                    <svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h10M4 19h13"/></svg>
+                  </span>
+                  <div>
+                    <div class="card-title">自定义规则</div>
+                    <div class="card-sub">每行一条 Clash 规则，例如 <code>DOMAIN-SUFFIX,openai.com,PROXY</code></div>
+                  </div>
                 </div>
                 <button class="btn primary small" id="save-rules">保存规则</button>
               </div>
@@ -666,6 +711,37 @@
               </div>
               <div class="log-list" id="log-list"></div>
             </div>
+          </section>
+
+          <section class="page" id="page-connections">
+            <div class="card conn-card">
+              <div class="card-head">
+                <div class="card-head-main">
+                  <div class="card-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/></svg></div>
+                  <div>
+                    <div class="card-title">活跃连接</div>
+                    <div class="card-sub" id="conn-sub">0 条连接</div>
+                  </div>
+                </div>
+                <div class="head-actions">
+                  <button class="btn ghost small" id="conn-refresh">刷新</button>
+                  <button class="btn primary" id="conn-close-all">全部关闭</button>
+                </div>
+              </div>
+              <div class="conn-head">
+                <span>主机</span><span>规则</span><span>链路</span><span>上传</span><span>下载</span><span>时长</span><span></span>
+              </div>
+              <div class="conn-list" id="conn-list"></div>
+            </div>
+          </section>
+
+          <section class="page" id="page-tests">
+            <div class="page-toolbar">
+              <div class="toolbar-hint">连接成功后逐项检测，结果取决于当前出口 IP</div>
+              <div class="flex-spacer"></div>
+              <button class="btn primary" id="unlock-all">测试全部</button>
+            </div>
+            <div class="unlock-grid" id="unlock-grid"></div>
           </section>
         </div>
       </main>

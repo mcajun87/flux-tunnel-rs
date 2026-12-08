@@ -150,7 +150,7 @@ fn main() {
                 }
             }
 
-            // The window is declared as 1180x740 logical pixels. Some Windows
+            // The window is declared as 954x736 logical pixels. Some Windows
             // builds create it using physical pixels when the process becomes
             // DPI-aware, which shrinks the WebView viewport and clips the UI.
             // Force the physical size with Win32 once the window has settled on
@@ -160,7 +160,7 @@ fn main() {
                 let resize_handle = handle.clone();
                 tauri::async_runtime::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(1200)).await;
-                    force_window_size(&resize_handle, 1180.0, 740.0);
+                    force_window_size(&resize_handle, 954.0, 736.0);
                 });
             }
 
@@ -225,6 +225,9 @@ fn main() {
             commands::open_data_dir,
             commands::xray_info,
             commands::export_config,
+            commands::list_connections,
+            commands::close_connection,
+            commands::probe_unlock,
             commands::quit_app,
         ])
         .build(tauri::generate_context!())
