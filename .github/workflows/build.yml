@@ -79,30 +79,34 @@ jobs:
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
           $notes = @(
-            "## 0.1.10",
+            "## 0.1.11",
             "",
             "### 新增",
-            "- **全量测速**：节点页新增「测全部节点」，一次把订阅里的所有节点测一遍，不再受 200 / 500 上限限制。单批上限已从 2000 提到 50000，过程中可随时点「取消测速」中断，耗时取决于设置里的并发数（最高 64）。",
+            "- **节点列表右键菜单**：设为当前节点 / 测试延迟 / 测试下载速度 / 复制分享链接 / 收藏 / 置顶 / 删除选中。菜单会显示当前选中的节点数，删除前有确认。",
+            "- **多选与批量操作**：Ctrl 点选、Shift 连选，可批量测速、批量收藏、批量置顶、批量删除；底部状态栏显示「已选 N」。",
             "",
-            "### 界面",
-            "- **字体换成思源黑体**：界面标题、正文、数字统一改用开源思源黑体 Noto Sans SC 可变字重（100–900），安装包内置 7559 字子集（约 2 MB），小字号比雅黑更清晰、粗体笔画更利落；未安装该字体的机器也能正常显示。",
+            "### 交互调整",
+            "- 节点列表改为**单击选中、双击设为当前节点**，右键弹出菜单，和 v2rayN 的操作习惯一致；原来单击即切换的行为已取消，避免误触。",
+            "",
+            "### 修复",
+            "- **设置页间距**：表单行高从 50px 压到 34px，控件高度 31→28，输入框宽度按用途分档（端口类 132px、路径与 URL 自适应拉伸），两列卡片不再被拉伸成等高，卡片底部提示不再贴边。",
             "",
             "### New (English)",
-            "- Test-all-nodes sweep with a 50,000-node batch cap, interruptible at any time.",
-            "- UI font switched to open-source Noto Sans SC (variable weight, 7,559-glyph subset, ~2 MB bundled).",
+            "- Node list context menu: activate, test latency, test download speed, copy share link, favorite, pin, delete selection, with Ctrl/Shift multi-select and batch actions.",
+            "- Single click selects, double click activates, matching v2rayN.",
+            "- Tighter settings layout: 34px rows, 28px controls, purpose-based widths, no stretched equal-height cards.",
             "",
             "### 说明",
-            "- 全量测速期间节点延迟逐条刷新，已建立的连接不受影响；下载速度测试仍只对延迟最优的 8 个节点进行。",
-            "- 字体随安装包内置，不依赖系统是否已安装思源黑体；Android 端字体在下一版跟进。",
-            "- Android 包基于官方 FlClash APK 重打包并把应用显示名改为 FluxTunnel，包内 applicationId 仍为 com.follow.clash。"
+            "- 删除节点只影响本地节点库，不会改动订阅源；重新更新订阅会把这些节点加回来。",
+            "- 右键菜单的「复制分享链接」优先使用节点原始 URI，Clash YAML 来源的节点可能没有可复制的链接。"
           ) -join "`n"
-          $tag = "v0.1.10"
+          $tag = "v0.1.11"
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.10 — Windows + Android" --notes $notes
+            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.11 — Windows + Android" --notes $notes
           } else {
             gh release upload $tag $exe.FullName --clobber
-            gh release edit $tag --title "FluxTunnel 0.1.10 — Windows + Android" --notes $notes
+            gh release edit $tag --title "FluxTunnel 0.1.11 — Windows + Android" --notes $notes
           }
 
   android:

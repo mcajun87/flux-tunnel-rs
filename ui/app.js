@@ -726,8 +726,18 @@ class NodeList {
     this.generation = 0;
     this.loaded = false;
     this.frame = null;
+    this.selection = new Set();
+    this.anchor = null;
     this.scroll.addEventListener("scroll", () => this.onScroll(), { passive: true });
     this.rows.addEventListener("click", (event) => this.onClick(event));
+    this.rows.addEventListener("dblclick", (event) => this.onDoubleClick(event));
+    this.rows.addEventListener("contextmenu", (event) => this.onContextMenu(event));
+    document.addEventListener("click", (event) => {
+      if (!event.target.closest("#node-ctx")) closeNodeMenu();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") closeNodeMenu();
+    });
     window.addEventListener("resize", () => this.queueRender());
   }
 
@@ -746,6 +756,8 @@ class NodeList {
     this.query = currentQuery();
     this.cache.clear();
     this.pending.clear();
+    this.selection.clear();
+    this.anchor = null;
     this.total = 0;
     this.generation++;
     this.scroll.scrollTop = 0;
@@ -794,6 +806,7 @@ class NodeList {
     if (!this.total) {
       this.spacer.style.height = "0px";
       this.rows.innerHTML = "";
+      this.selection.clear();
       this.updateSummary();
       return;
     }
@@ -816,16 +829,18 @@ class NodeList {
     }
     this.rows.innerHTML = html;
     missing.forEach((page) => this.fetchPage(page));
+    this.updateSummary(this.selection.size || undefined);
   }
 
   rowHtml(node, index) {
     const selected = app.state?.selected_node === node.id;
+    const multi = this.selection.has(node.id);
     const flag = nodeFlag(node);
     const latency = latencyText(node.latency_ms);
     const latencyClassValue = latencyClass(node.latency_ms);
     const unsupported = !node.supported ? '<span class="node-unsupported">不支持</span>' : "";
     return `
-      <div class="node-row ${selected ? "selected" : ""}" data-id="${node.id}" style="top:${index * ROW_HEIGHT}px">
+      <div class="node-row ${selected ? "selected" : ""} ${multi ? "multi-selected" : ""}" data-id="${node.id}" data-index="${index}" style="top:${index * ROW_HEIGHT}px">
         <div class="node-radio"></div>
         <div class="node-main">
           <div class="node-name">${flag ? `<span>${flag}</span>` : ""}<span>${escapeHtml(node.name)}</span>${unsupported}</div>
@@ -839,8 +854,9 @@ class NodeList {
       </div>`;
   }
 
-  updateSummary() {
-    $("#node-summary").textContent = `共 ${fmtNum(this.total)} 个节点${this.query.search ? `（搜索：${this.query.search}）` : ""}`;
+  updateSummary(selectedCount) {
+    const base = `共 ${fmtNum(this.total)} 个节点${this.query.search ? `（搜索：${this.query.search}）` : ""}`;
+    $("#node-summary").textContent = selectedCount ? `${base} · 已选 ${selectedCount}` : base;
   }
 
   async onClick(event) {
@@ -863,6 +879,61 @@ class NodeList {
     const row = event.target.closest(".node-row");
     if (!row) return;
     const id = Number(row.dataset.id);
+    const index = Number(row.dataset.index);
+    closeNodeMenu();
+    if (event.ctrlKey || event.metaKey) {
+      if (this.selection.has(id)) this.selection.delete(id);
+      else this.selection.add(id);
+      this.anchor = index;
+    } else if (event.shiftKey && this.anchor !== null) {
+      const from = Math.min(this.anchor, index);
+      const to = Math.max(this.anchor, index);
+      this.selection.clear();
+      for (let i = from; i <= to; i++) {
+        const node = this.cache.get(i);
+        if (node) this.selection.add(node.id);
+      }
+    } else {
+      this.selection.clear();
+      this.selection.add(id);
+      this.anchor = index;
+    }
+    this.updateSelectionStyles();
+    const count = this.selection.size;
+    this.updateSummary(count);
+  }
+
+  async onDoubleClick(event) {
+    if (event.target.closest('[data-action="favorite"]')) return;
+    const row = event.target.closest(".node-row");
+    if (!row) return;
+    await this.selectNode(Number(row.dataset.id));
+  }
+
+  onContextMenu(event) {
+    const row = event.target.closest(".node-row");
+    if (!row) return;
+    event.preventDefault();
+    const id = Number(row.dataset.id);
+    if (!this.selection.has(id)) {
+      this.selection.clear();
+      this.selection.add(id);
+      this.anchor = Number(row.dataset.index);
+    }
+    this.updateSelectionStyles();
+    this.updateSummary(this.selection.size);
+    openNodeMenu(event.clientX, event.clientY, [...this.selection]);
+  }
+
+  updateSelectionStyles() {
+    const rows = this.rows.querySelectorAll(".node-row");
+    rows.forEach((row) => {
+      const id = Number(row.dataset.id);
+      row.classList.toggle("multi-selected", this.selection.has(id));
+    });
+  }
+
+  async selectNode(id) {
     try {
       await invoke("select_node", { id });
       app.state.selected_node = id;
@@ -877,7 +948,128 @@ class NodeList {
   }
 
   onScroll() {
+    closeNodeMenu();
     this.queueRender();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* node context menu                                                   */
+/* ------------------------------------------------------------------ */
+
+let nodeMenuEl = null;
+
+function closeNodeMenu() {
+  if (nodeMenuEl) {
+    nodeMenuEl.remove();
+    nodeMenuEl = null;
+  }
+}
+
+function openNodeMenu(x, y, ids) {
+  closeNodeMenu();
+  const el = document.createElement("div");
+  el.className = "ctx-menu";
+  el.id = "node-ctx";
+  el.innerHTML = `
+    <button data-act="activate">设为当前节点</button>
+    <button data-act="test">测试延迟</button>
+    <button data-act="speed">测试下载速度</button>
+    <div class="ctx-sep"></div>
+    <button data-act="copy">复制分享链接</button>
+    <button data-act="fav">收藏 / 取消收藏</button>
+    <button data-act="pin">置顶</button>
+    <div class="ctx-sep"></div>
+    <button data-act="delete" class="danger">删除选中（${ids.length}）</button>`;
+  el.style.left = "0px";
+  el.style.top = "0px";
+  document.body.appendChild(el);
+  const width = el.offsetWidth;
+  const height = el.offsetHeight;
+  const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+  const top = Math.max(8, Math.min(y, window.innerHeight - height - 8));
+  el.style.left = `${left}px`;
+  el.style.top = `${top}px`;
+  nodeMenuEl = el;
+  el.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-act]");
+    if (!button) return;
+    const act = button.dataset.act;
+    closeNodeMenu();
+    runNodeAction(act, ids);
+  });
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return;
+  } catch (error) {
+    // WebView may deny the async clipboard API; fall back to the old path.
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  document.execCommand("copy");
+  area.remove();
+}
+
+async function runNodeAction(act, ids) {
+  const first = ids[0];
+  const list = app.nodeList;
+  try {
+    if (act === "activate") {
+      await list.selectNode(first);
+      return;
+    }
+    if (act === "test") {
+      startTests(ids, "latency");
+      return;
+    }
+    if (act === "speed") {
+      startTests(ids, "speed");
+      return;
+    }
+    if (act === "copy") {
+      const links = await invoke("node_share_links", { ids });
+      if (!links.length) {
+        toast("这些节点没有可复制的分享链接", "warn");
+        return;
+      }
+      await copyText(links.join("\n"));
+      toast(`已复制 ${links.length} 条分享链接`, "success");
+      return;
+    }
+    if (act === "fav") {
+      const current = [...list.cache.values()].filter((node) => ids.includes(node.id));
+      const allFav = current.length > 0 && current.every((node) => node.favorite);
+      for (const id of ids) {
+        await invoke("set_favorite", { id, favorite: !allFav });
+      }
+      list.reload();
+      toast(allFav ? "已取消收藏" : `已收藏 ${ids.length} 个节点`, "success");
+      return;
+    }
+    if (act === "pin") {
+      await invoke("pin_nodes", { ids });
+      list.reload();
+      toast("已置顶", "success");
+      return;
+    }
+    if (act === "delete") {
+      const yes = window.confirm(`确定删除选中的 ${ids.length} 个节点？此操作不可撤销。`);
+      if (!yes) return;
+      const removed = await invoke("delete_nodes", { ids });
+      list.selection.clear();
+      list.reload();
+      toast(`已删除 ${removed} 个节点`, "success");
+      return;
+    }
+  } catch (error) {
+    toast(String(error), "error");
   }
 }
 

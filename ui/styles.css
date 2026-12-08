@@ -1346,21 +1346,102 @@ body[data-theme="light"] .hero-visual {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+  align-items: start;
+}
+.settings-grid .card {
+  padding: 16px;
+}
+.settings-grid .card-head {
+  margin-bottom: 10px;
 }
 .form-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 9px 0;
+  gap: 12px;
+  min-height: 34px;
+  padding: 3px 0;
   border-top: 1px solid var(--border-soft);
-  font-size: 12px;
+  font-size: 12.5px;
 }
 .form-row:first-of-type {
   border-top: none;
 }
 .form-row label {
   color: var(--text-2);
+  flex: 0 0 auto;
+}
+.form-row .input,
+.form-row .select {
+  height: 28px;
+  font-size: 12px;
+  padding: 0 8px;
+}
+.form-row .input[type="number"] {
+  width: 132px;
+}
+.form-row .input:not([type="number"]) {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 330px;
+}
+.form-row .select {
+  width: 132px;
+}
+.form-row .checkbox {
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+/* node list context menu (v2rayN-style right click) */
+.ctx-menu {
+  position: fixed;
+  z-index: 90;
+  min-width: 176px;
+  padding: 5px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: 0 14px 34px rgba(4, 12, 20, 0.34);
+}
+.ctx-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: left;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ctx-menu button:hover {
+  background: var(--card-2);
+  color: var(--text);
+}
+.ctx-menu .ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border-soft);
+}
+.ctx-menu button.danger {
+  color: var(--danger);
+}
+.ctx-menu button.danger:hover {
+  background: rgba(220, 38, 38, 0.12);
+}
+.node-row.multi-selected {
+  background: rgba(13, 148, 136, 0.13);
+}
+.node-row.multi-selected::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
 }
 .input {
   width: 190px;

@@ -365,6 +365,73 @@ pub async fn set_favorite(
 }
 
 #[tauri::command]
+pub async fn delete_nodes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<u64>,
+) -> Result<usize, String> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let removed = {
+        let mut store = state.store.write().await;
+        let before = store.nodes.len();
+        store.nodes.retain(|node| !ids.contains(&node.id));
+        for id in &ids {
+            store.favorite_ids.remove(id);
+            store.tested_ids.remove(id);
+        }
+        before - store.nodes.len()
+    };
+    state.persist_store().await.map_err(|error| error.to_string())?;
+    let _ = app.emit("nodes-changed", json!({ "removed": removed }));
+    Ok(removed)
+}
+
+#[tauri::command]
+pub async fn pin_nodes(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    ids: Vec<u64>,
+) -> Result<(), String> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    {
+        let mut store = state.store.write().await;
+        let mut pinned = Vec::new();
+        let mut rest = Vec::new();
+        for node in std::mem::take(&mut store.nodes) {
+            if ids.contains(&node.id) {
+                pinned.push(node);
+            } else {
+                rest.push(node);
+            }
+        }
+        pinned.extend(rest);
+        store.nodes = pinned;
+    }
+    state.persist_store().await.map_err(|error| error.to_string())?;
+    let _ = app.emit("nodes-changed", json!({}));
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn node_share_links(
+    state: State<'_, AppState>,
+    ids: Vec<u64>,
+) -> Result<Vec<String>, String> {
+    let store = state.store.read().await;
+    Ok(store
+        .nodes
+        .iter()
+        .filter(|node| ids.contains(&node.id))
+        .map(|node| node.raw.clone())
+        .filter(|raw| !raw.is_empty())
+        .collect())
+}
+
+#[tauri::command]
 pub async fn test_delays(
     app: AppHandle,
     state: State<'_, AppState>,
