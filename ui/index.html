@@ -231,46 +231,50 @@
           <section class="page" id="page-proxies">
             <div class="card table-card">
               <div class="toolbar">
-                <div class="toolbar-group">
-                <div class="search-box">
-                  <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
-                  <input id="node-search" placeholder="搜索节点、地址、国家… (Ctrl+K)" />
+                <div class="toolbar-row">
+                  <div class="search-box">
+                    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+                    <input id="node-search" placeholder="搜索节点、地址、国家…" />
+                  </div>
+                  <select id="filter-protocol" class="select">
+                    <option value="">全部协议</option>
+                    <option value="vless">VLESS</option>
+                    <option value="vmess">VMess</option>
+                    <option value="trojan">Trojan</option>
+                    <option value="ss">Shadowsocks</option>
+                    <option value="hysteria2">Hysteria2</option>
+                    <option value="tuic">TUIC</option>
+                    <option value="wireguard">WireGuard</option>
+                    <option value="ssr">SSR</option>
+                  </select>
+                  <select id="filter-status" class="select">
+                    <option value="">全部状态</option>
+                    <option value="alive">可用</option>
+                    <option value="dead">不可用</option>
+                    <option value="untested">未测速</option>
+                    <option value="supported">仅引擎支持</option>
+                  </select>
+                  <select id="sort-by" class="select select-wide">
+                    <option value="">默认顺序</option>
+                    <option value="latency">延迟从低到高</option>
+                    <option value="name">名称</option>
+                    <option value="country">国家</option>
+                  </select>
                 </div>
-                <select id="filter-protocol" class="select">
-                  <option value="">全部协议</option>
-                  <option value="vless">VLESS</option>
-                  <option value="vmess">VMess</option>
-                  <option value="trojan">Trojan</option>
-                  <option value="ss">Shadowsocks</option>
-                  <option value="hysteria2">Hysteria2</option>
-                  <option value="tuic">TUIC</option>
-                  <option value="wireguard">WireGuard</option>
-                  <option value="ssr">SSR</option>
-                </select>
-                <select id="filter-status" class="select">
-                  <option value="">全部状态</option>
-                  <option value="alive">可用</option>
-                  <option value="dead">不可用</option>
-                  <option value="untested">未测速</option>
-                  <option value="supported">仅引擎支持</option>
-                </select>
-                <select id="sort-by" class="select">
-                  <option value="">默认顺序</option>
-                  <option value="latency">延迟从低到高</option>
-                  <option value="name">名称</option>
-                  <option value="country">国家</option>
-                </select>
-                <button class="chip" id="fav-filter">★ 收藏</button>
-                </div>
-                <div class="toolbar-actions">
-                <button class="btn ghost small" id="test-visible">测速当前</button>
-                <button class="btn ghost small" id="test-speed-visible" title="先测延迟，再对最优的 8 个节点实测下载速度">测延迟+速度</button>
-                <button class="btn ghost small" id="test-all" title="对全部节点测延迟，不受 200 / 500 上限限制">测全部</button>
-                <button class="btn primary small" id="test-fastest">自动选最快</button>
+                <div class="toolbar-row toolbar-row-actions">
+                  <div class="toolbar-actions">
+                    <button class="btn ghost small" id="test-visible">测速当前</button>
+                    <button class="btn ghost small" id="test-speed-visible" title="先测延迟，再对最优的 8 个节点实测下载速度">测延迟+速度</button>
+                    <button class="btn ghost small" id="test-all" title="对全部节点测延迟，不受 200 / 500 上限限制">测全部</button>
+                  </div>
+                  <div class="toolbar-actions">
+                    <button class="chip" id="fav-filter">★ 收藏</button>
+                    <button class="btn primary small" id="test-fastest">自动选最快</button>
+                  </div>
                 </div>
               </div>
               <div class="list-head">
-                <span></span><span>节点</span><span>协议</span><span>地址</span><span>延迟</span><span>速度</span><span></span>
+                <span></span><span>节点 / 地址</span><span>协议</span><span>延迟</span><span>速度</span><span></span>
               </div>
               <div class="node-scroll" id="node-scroll">
                 <div class="node-spacer" id="node-spacer"></div>

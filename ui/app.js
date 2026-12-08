@@ -2,7 +2,7 @@ const tauri = window.__TAURI__ || {};
 const invoke = tauri.core?.invoke || tauri.invoke;
 const listen = tauri.event?.listen || tauri.listen;
 
-const ROW_HEIGHT = 58;
+const ROW_HEIGHT = 52;
 const PAGE_SIZE = 200;
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -86,7 +86,7 @@ function latencyText(ms) {
 }
 
 function speedText(bps) {
-  if (!bps || bps <= 0) return "";
+  if (!bps || bps <= 0) return "—";
   if (bps >= 1024 * 1024) return `${(bps / 1024 / 1024).toFixed(1)} MB/s`;
   if (bps >= 1024) return `${Math.round(bps / 1024)} KB/s`;
   return `${Math.round(bps)} B/s`;
