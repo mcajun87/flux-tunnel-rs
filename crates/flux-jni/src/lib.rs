@@ -5,9 +5,11 @@
 //! Compose UI keeps no duplicate parser.
 
 use jni::objects::{JClass, JString};
-use jni::sys::jstring;
+use jni::sys::{jint, jstring};
 use jni::JNIEnv;
 use serde_json::json;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant};
 
 fn reply(env: &mut JNIEnv, body: serde_json::Value) -> jstring {
     let text = body.to_string();
@@ -73,8 +75,7 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_parseNo
     )
 }
 
-/// How many nodes the Rust parser believes are dialable by the bundled engine.
-#[no_mangle]
+/// How many nodes the Rust parser believes are dialable by the bundled engine.#[no_mangle]
 pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_engineCount<'l>(
     mut env: JNIEnv<'l>,
     _class: JClass<'l>,
@@ -92,3 +93,33 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_engineC
         .count();
     reply(&mut env, json!({ "ok": true, "count": count }))
 }
+
+/// Real TCP handshake latency to a node's server:port.
+/// Returns milliseconds, or -1 when unreachable / timeout.
+#[no_mangle]
+pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_tcpPing<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    host: JString<'l>,
+    port: jint,
+    timeout_ms: jint,
+) -> jint {
+    let target: String = match env.get_string(&host) {
+        Ok(s) => s.into(),
+        Err(_) => return -1,
+    };
+    let port = port as u16;
+    let timeout = Duration::from_millis(timeout_ms.max(1) as u64);
+    let started = Instant::now();
+    let addrs = match (target.as_str(), port).to_socket_addrs() {
+        Ok(a) => a,
+        Err(_) => return -1,
+    };
+    for addr in addrs {
+        if TcpStream::connect_timeout(&addr, timeout).is_ok() {
+            return started.elapsed().as_millis() as jint;
+        }
+    }
+    -1
+}
+

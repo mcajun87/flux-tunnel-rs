@@ -12,6 +12,13 @@ object NativeBridge {
   external fun version(): String
   external fun parseNodes(body: String): String
   external fun engineCount(body: String): String
+  external fun tcpPing(host: String, port: Int, timeoutMs: Int): Int
+
+  /** 真实 TCP 握手延迟（ms），不可达返回 -1。 */
+  fun ping(host: String, port: Int, timeoutMs: Int = 2500): Int {
+    if (!loaded || port <= 0) return -1
+    return runCatching { tcpPing(host, port, timeoutMs) }.getOrDefault(-1)
+  }
 
   fun coreVersion(): String {
     if (!loaded) return "kotlin"

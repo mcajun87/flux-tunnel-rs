@@ -18,6 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import java.util.Collections
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 data class NodeItem(val name: String, val protocol: String, val server: String, val port: Int = 0)
 
@@ -62,17 +70,48 @@ object NodeStore {
       server = server
     )
   }
+
+  fun key(n: NodeItem): String = n.server + ":" + n.port
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NodesScreen(onBack: () -> Unit) {
   val ctx = androidx.compose.ui.platform.LocalContext.current
-  val nodes by remember { mutableStateOf(NodeStore.load(ctx)) }
+  val nodes = remember { NodeStore.load(ctx) }
   var query by remember { mutableStateOf("") }
+  var latency by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+  var testing by remember { mutableStateOf(false) }
+  var sortByLatency by remember { mutableStateOf(false) }
+  val scope = rememberCoroutineScope()
   val cs = MaterialTheme.colorScheme
-  val shown = remember(query, nodes) {
-    if (query.isBlank()) nodes else nodes.filter { it.name.contains(query, true) || it.server.contains(query, true) }
+
+  val shown = remember(query, nodes, latency, sortByLatency) {
+    val filtered = if (query.isBlank()) nodes else nodes.filter {
+      it.name.contains(query, true) || it.server.contains(query, true)
+    }
+    if (sortByLatency) filtered.sortedBy { latency[NodeStore.key(it)] ?: Int.MAX_VALUE } else filtered
+  }
+
+  fun runTest() {
+    if (testing) return
+    testing = true
+    scope.launch {
+      val sem = Semaphore(12)
+      val results = Collections.synchronizedMap(HashMap<String, Int>())
+      withContext(Dispatchers.IO) {
+        nodes.filter { it.port > 0 }.map { n ->
+          async {
+            sem.withPermit {
+              val ms = NativeBridge.ping(n.server, n.port, 2500)
+              if (ms >= 0) results[NodeStore.key(n)] = ms
+            }
+          }
+        }.awaitAll()
+      }
+      latency = HashMap(results)
+      testing = false
+    }
   }
 
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -86,8 +125,12 @@ fun NodesScreen(onBack: () -> Unit) {
           color = cs.onSurfaceVariant
         )
       }
+      TextButton(onClick = { runTest() }, enabled = !testing) {
+        if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        else Text("测速", color = cs.primary, style = MaterialTheme.typography.titleSmall)
+      }
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(4.dp))
     OutlinedTextField(
       value = query, onValueChange = { query = it },
       placeholder = { Text("搜索节点名或地址") },
@@ -96,9 +139,24 @@ fun NodesScreen(onBack: () -> Unit) {
       keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
       modifier = Modifier.fillMaxWidth()
     )
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      FilterChip(
+        selected = sortByLatency,
+        onClick = { sortByLatency = !sortByLatency },
+        label = { Text("按延迟排序") }
+      )
+      Spacer(Modifier.weight(1f))
+      Text(
+        if (latency.isEmpty()) "未测速" else "已测 ${latency.size} 个",
+        style = MaterialTheme.typography.labelSmall,
+        color = cs.onSurfaceVariant
+      )
+    }
+    Spacer(Modifier.height(8.dp))
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
-      items(shown, key = { it.name + it.server }) { n ->
+      items(shown, key = { NodeStore.key(it) + it.name }) { n ->
+        val ms = latency[NodeStore.key(n)]
         Card(
           shape = RoundedCornerShape(20.dp),
           colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
@@ -112,9 +170,26 @@ fun NodesScreen(onBack: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
               Text(n.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-              Text(n.server, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+              Text(
+                if (n.port > 0) "${n.server}:${n.port}" else n.server,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1
+              )
             }
-            Text("›", color = cs.onSurfaceVariant)
+            when {
+              ms == null -> Text("—", color = cs.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+              ms < 0 -> Text("超时", color = cs.error, style = MaterialTheme.typography.labelMedium)
+              else -> Text(
+                "$ms ms",
+                color = when {
+                  ms < 200 -> cs.primary
+                  ms < 600 -> cs.secondary
+                  else -> cs.error
+                },
+                style = MaterialTheme.typography.labelMedium
+              )
+            }
           }
         }
       }
