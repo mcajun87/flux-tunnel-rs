@@ -33,6 +33,9 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Handyman
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** M3 Expressive 形状：大圆角 + 全圆段 */
 val CardShape: Shape = RoundedCornerShape(32.dp)
@@ -117,7 +120,7 @@ fun Home(repo: SettingsRepo) {
       } else if (settingsOpen) {
         SettingsScreen(repo) { settingsOpen = false }
       } else when (tab) {
-        0 -> Dashboard(running) { running = !running }
+        0 -> Dashboard(repo)
         1 -> Profiles()
         else -> Tools(
           repo = repo,
@@ -130,16 +133,55 @@ fun Home(repo: SettingsRepo) {
 }
 
 @Composable
-fun Dashboard(running: Boolean, onToggle: () -> Unit) {
+fun Dashboard(repo: SettingsRepo) {
   val cs = MaterialTheme.colorScheme
-  val ctx = androidx.compose.ui.platform.LocalContext.current
-  val count = remember(ctx) { NodeStore.load(ctx).size }
+  val ctx = LocalContext.current
+  val scope = rememberCoroutineScope()
+  var hint by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(Unit) { Engine.refresh(ctx) }
+
+  fun toggle() {
+    if (Engine.running) {
+      Engine.stop()
+      hint = null
+      return
+    }
+    val node = AppState.selected
+    if (node == null) {
+      hint = "先在「工具 → 节点」里挑一个节点"
+      return
+    }
+    if (!Engine.coreFound) {
+      hint = "APK 里没有内核二进制（libmihomo.so）"
+      return
+    }
+    Engine.port = repo.localPort.toIntOrNull()?.coerceIn(1024, 65535) ?: 10808
+    hint = "启动中…"
+    scope.launch {
+      withContext(Dispatchers.IO) {
+        Engine.start(ctx, node) { ok, msg ->
+          hint = if (ok) {
+            val probe = Engine.socksProbe(Engine.port)
+            "$msg · 代理握手" + if (probe) "通过" else "失败"
+          } else msg
+        }
+      }
+    }
+  }
+
   Spacer(Modifier.height(8.dp))
   Text("仪表盘", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
   Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(18.dp)) {
-      StatusPill(if (running) "已运行" else "未运行", running)
+      StatusPill(
+        when {
+          Engine.busy -> "启动中"
+          Engine.running -> "已运行"
+          else -> "未运行"
+        },
+        Engine.running
+      )
       Spacer(Modifier.height(14.dp))
       Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
@@ -149,17 +191,17 @@ fun Dashboard(running: Boolean, onToggle: () -> Unit) {
         Column(Modifier.weight(1f)) {
           Text(AppState.selected?.name ?: "未选择节点", style = MaterialTheme.typography.titleMedium, maxLines = 1)
           Text(
-            when {
+            hint ?: when {
               AppState.selected == null -> "点开「节点」挑一个开始"
-              running -> "运行中 · ${AppState.selected!!.server}"
-              else -> "${AppState.selected!!.protocol} · ${AppState.selected!!.server}"
+              Engine.running -> "内核运行中 · ${AppState.selected!!.server}:${AppState.selected!!.port}"
+              else -> "${AppState.selected!!.protocol} · ${AppState.selected!!.server}:${AppState.selected!!.port}"
             },
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant,
-            maxLines = 1
+            maxLines = 2
           )
         }
-        CirclePlay(running, onToggle)
+        CirclePlay(Engine.running, ::toggle)
       }
     }
   }

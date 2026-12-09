@@ -35,9 +35,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
+      - name: Bundle mihomo core (arm64-v8a)
+        run: |
+          VER=v1.19.34
+          curl -fL -o mihomo.gz "https://github.com/MetaCubeX/mihomo/releases/download/$VER/mihomo-android-arm64-v8-$VER.gz"
+          gunzip -f mihomo.gz
+          chmod +x mihomo
+          ls -l mihomo
+          install -m 0755 mihomo compose-demo/app/src/main/jniLibs/arm64-v8a/libmihomo.so
+          ls -l compose-demo/app/src/main/jniLibs/arm64-v8a
       - run: gradle -p compose-demo assembleDebug --no-daemon
-      - name: Check native lib is packaged
-        run: unzip -l compose-demo/app/build/outputs/apk/debug/app-debug.apk | grep libflux_jni
+      - name: Check native libs are packaged
+        run: |
+          unzip -l compose-demo/app/build/outputs/apk/debug/app-debug.apk | grep -E 'libflux_jni|libmihomo'
+          unzip -l compose-demo/app/build/outputs/apk/debug/app-debug.apk | tail -n 1
       - uses: actions/upload-artifact@v4
         with:
           name: FluxTunnel-compose

@@ -27,7 +27,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
-data class NodeItem(val name: String, val protocol: String, val server: String, val port: Int = 0)
+data class NodeItem(
+  val name: String,
+  val protocol: String,
+  val server: String,
+  val port: Int = 0,
+  val idx: Int = -1
+)
 
 /** 全局选中的节点（单例，够用到接内核为止） */
 object AppState {

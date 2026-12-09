@@ -75,7 +75,8 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_parseNo
     )
 }
 
-/// How many nodes the Rust parser believes are dialable by the bundled engine.#[no_mangle]
+/// How many nodes the Rust parser believes are dialable by the bundled engine.
+#[no_mangle]
 pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_engineCount<'l>(
     mut env: JNIEnv<'l>,
     _class: JClass<'l>,
@@ -92,6 +93,59 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_engineC
         .filter(|n| n.protocol.engine_supported())
         .count();
     reply(&mut env, json!({ "ok": true, "count": count }))
+}
+
+/// Build a runnable mihomo config (JSON is valid YAML) for one node.
+#[no_mangle]
+pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_buildEngineYaml<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    body: JString<'l>,
+    index: jint,
+    mixed_port: jint,
+) -> jstring {
+    let text: String = match env.get_string(&body) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            return reply(&mut env, json!({ "ok": false, "error": format!("bad string: {e}") }));
+        }
+    };
+    let outcome = flux_core::parse_subscription(&text, "builtin");
+    let node = match outcome.nodes.get(index.max(0) as usize) {
+        Some(n) => n,
+        None => {
+            return reply(&mut env, json!({ "ok": false, "error": "节点下标越界" }));
+        }
+    };
+    let mut proxy = match node.clash.clone() {
+        Some(v) => v,
+        None => {
+            return reply(
+                &mut env,
+                json!({ "ok": false, "error": format!("{} 协议内核不支持", node.protocol.as_str()) }),
+            );
+        }
+    };
+    // 分组里引用的是解析出的显示名，这里强制对齐，避免 clash 对象自带名字和显示名不一致。
+    if let serde_json::Value::Object(map) = &mut proxy {
+        map.insert("name".into(), serde_json::Value::String(node.name.clone()));
+    }
+    let cfg = json!({
+        "mixed-port": mixed_port,
+        "allow-lan": false,
+        "bind-address": "127.0.0.1",
+        "mode": "rule",
+        "log-level": "info",
+        "ipv6": true,
+        "proxies": [proxy],
+        "proxy-groups": [{
+            "name": "PROXY",
+            "type": "select",
+            "proxies": [node.name.clone()]
+        }],
+        "rules": ["MATCH,PROXY"]
+    });
+    reply(&mut env, json!({ "ok": true, "yaml": cfg.to_string() }))
 }
 
 /// Real TCP handshake latency to a node's server:port.

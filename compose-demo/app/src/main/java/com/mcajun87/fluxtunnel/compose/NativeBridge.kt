@@ -13,6 +13,16 @@ object NativeBridge {
   external fun parseNodes(body: String): String
   external fun engineCount(body: String): String
   external fun tcpPing(host: String, port: Int, timeoutMs: Int): Int
+  external fun buildEngineYaml(body: String, index: Int, mixedPort: Int): String
+
+  /** 生成某个节点可直接被内核加载的配置；失败返回 null。 */
+  fun engineYaml(body: String, index: Int, mixedPort: Int): String? {
+    if (!loaded) return null
+    val raw = runCatching { buildEngineYaml(body, index, mixedPort) }.getOrNull() ?: return null
+    val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+    if (!root.optBoolean("ok")) return null
+    return root.optString("yaml", "").ifEmpty { null }
+  }
 
   /** 真实 TCP 握手延迟（ms），不可达返回 -1。 */
   fun ping(host: String, port: Int, timeoutMs: Int = 2500): Int {
@@ -43,7 +53,8 @@ object NativeBridge {
           name = o.optString("name", "未命名"),
           protocol = o.optString("protocol", "unknown").uppercase(),
           server = o.optString("server", "—"),
-          port = o.optInt("port", 0)
+          port = o.optInt("port", 0),
+          idx = i
         )
       )
     }
