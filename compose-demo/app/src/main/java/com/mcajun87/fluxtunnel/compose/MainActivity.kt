@@ -124,12 +124,21 @@ fun Dashboard(running: Boolean, onToggle: () -> Unit) {
       Spacer(Modifier.height(14.dp))
       Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-          Text("DE", color = cs.primary, fontWeight = FontWeight.Bold)
+          Text(AppState.selected?.protocol?.take(2) ?: "—", color = cs.primary, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-          Text("未知节点", style = MaterialTheme.typography.titleMedium)
-          Text(if (running) "运行 00:03:12" else "选择一个节点后开始", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+          Text(AppState.selected?.name ?: "未选择节点", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+          Text(
+            when {
+              AppState.selected == null -> "点开「节点」挑一个开始"
+              running -> "运行中 · ${AppState.selected!!.server}"
+              else -> "${AppState.selected!!.protocol} · ${AppState.selected!!.server}"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+            maxLines = 1
+          )
         }
         CirclePlay(running, onToggle)
       }

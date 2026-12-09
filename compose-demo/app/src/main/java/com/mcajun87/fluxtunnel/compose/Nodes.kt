@@ -21,12 +21,23 @@ import androidx.compose.ui.unit.dp
 
 data class NodeItem(val name: String, val protocol: String, val server: String)
 
+/** 全局选中的节点（单例，够用到接内核为止） */
+object AppState {
+  var selected by mutableStateOf<NodeItem?>(null)
+}
+
 object NodeStore {
   private var cache: List<NodeItem>? = null
 
   fun load(ctx: Context): List<NodeItem> {
     cache?.let { return it }
-    val raw = ctx.assets.open("sub-mini.txt").bufferedReader().use { it.readText() }
+    var raw = ctx.assets.open("sub-mini.txt").bufferedReader().use { it.readText() }
+    // 订阅可能是整段 base64（v2rayNG/Clash 的常见下发格式），先解码再按行解析
+    if (!raw.contains("://")) {
+      raw = runCatching {
+        String(android.util.Base64.decode(raw.trim(), android.util.Base64.DEFAULT), Charsets.UTF_8)
+      }.getOrDefault(raw)
+    }
     val list = raw.lineSequence().mapNotNull { parse(it) }.toList()
     cache = list
     return list
@@ -82,7 +93,7 @@ fun NodesScreen(onBack: () -> Unit) {
         Card(
           shape = RoundedCornerShape(20.dp),
           colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
-          modifier = Modifier.fillMaxWidth().clickable { }
+          modifier = Modifier.fillMaxWidth().clickable { AppState.selected = n; onBack() }
         ) {
           Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
