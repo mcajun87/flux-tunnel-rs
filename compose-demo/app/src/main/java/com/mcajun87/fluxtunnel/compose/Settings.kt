@@ -1,4 +1,4 @@
-package com.mcajun87.fluxtunnel.compose
+﻿package com.mcajun87.fluxtunnel.compose
 
 import android.content.Context
 import androidx.compose.foundation.background
@@ -19,17 +19,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** 全部设置的真实存储（SharedPreferences，够用且无依赖） */
+/** 鍏ㄩ儴璁剧疆鐨勭湡瀹炲瓨鍌紙SharedPreferences锛屽鐢ㄤ笖鏃犱緷璧栵級 */
 class SettingsRepo(ctx: Context) {
   private val sp = ctx.getSharedPreferences("flux.settings", Context.MODE_PRIVATE)
 
-  var themeMode by mutableStateOf(sp.getString("theme", "跟随系统") ?: "跟随系统")
+  var themeMode by mutableStateOf(sp.getString("theme", "璺熼殢绯荤粺") ?: "璺熼殢绯荤粺")
     private set
   var monet by mutableStateOf(sp.getBoolean("monet", false))
     private set
   var vpnDns by mutableStateOf(sp.getString("vpnDns", "1.1.1.1") ?: "1.1.1.1")
     private set
-  var bypassLan by mutableStateOf(sp.getString("bypassLan", "绕过") ?: "绕过")
+  var bypassLan by mutableStateOf(sp.getString("bypassLan", "缁曡繃") ?: "缁曡繃")
     private set
   var mtu by mutableStateOf(sp.getString("mtu", "1500") ?: "1500")
     private set
@@ -49,20 +49,20 @@ class SettingsRepo(ctx: Context) {
     private set
 
   fun setTheme(v: String) { themeMode = v; sp.edit().putString("theme", v).apply() }
-  fun setMonet(v: Boolean) { monet = v; sp.edit().putBoolean("monet", v).apply() }
-  fun setVpnDns(v: String) { vpnDns = v; sp.edit().putString("vpnDns", v).apply() }
-  fun setBypassLan(v: String) { bypassLan = v; sp.edit().putString("bypassLan", v).apply() }
-  fun setMtu(v: String) { mtu = v; sp.edit().putString("mtu", v).apply() }
-  fun setIpv6(v: Boolean) { ipv6 = v; sp.edit().putBoolean("ipv6", v).apply() }
-  fun setLocalDns(v: Boolean) { localDns = v; sp.edit().putBoolean("localDns", v).apply() }
-  fun setRemoteDns(v: String) { remoteDns = v; sp.edit().putString("remoteDns", v).apply() }
-  fun setDirectDns(v: String) { directDns = v; sp.edit().putString("directDns", v).apply() }
-  fun setLocalPort(v: String) { localPort = v; sp.edit().putString("localPort", v).apply() }
-  fun setSniffing(v: Boolean) { sniffing = v; sp.edit().putBoolean("sniffing", v).apply() }
-  fun setRouteOnly(v: Boolean) { routeOnly = v; sp.edit().putBoolean("routeOnly", v).apply() }
+  fun updateMonet(v: Boolean) { monet = v; sp.edit().putBoolean("monet", v).apply() }
+  fun updateVpnDns(v: String) { vpnDns = v; sp.edit().putString("vpnDns", v).apply() }
+  fun updateBypassLan(v: String) { bypassLan = v; sp.edit().putString("bypassLan", v).apply() }
+  fun updateMtu(v: String) { mtu = v; sp.edit().putString("mtu", v).apply() }
+  fun updateIpv6(v: Boolean) { ipv6 = v; sp.edit().putBoolean("ipv6", v).apply() }
+  fun updateLocalDns(v: Boolean) { localDns = v; sp.edit().putBoolean("localDns", v).apply() }
+  fun updateRemoteDns(v: String) { remoteDns = v; sp.edit().putString("remoteDns", v).apply() }
+  fun updateDirectDns(v: String) { directDns = v; sp.edit().putString("directDns", v).apply() }
+  fun updateLocalPort(v: String) { localPort = v; sp.edit().putString("localPort", v).apply() }
+  fun updateSniffing(v: Boolean) { sniffing = v; sp.edit().putBoolean("sniffing", v).apply() }
+  fun updateRouteOnly(v: Boolean) { routeOnly = v; sp.edit().putBoolean("routeOnly", v).apply() }
 }
 
-/** 三档下拉：点开 bottom sheet 选一个 */
+/** 涓夋。涓嬫媺锛氱偣寮€ bottom sheet 閫変竴涓?*/
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun <T> SelectSheet(
@@ -138,8 +138,8 @@ fun TextRow(title: String, value: String, desc: String? = null, numeric: Boolean
         OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true,
           keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text))
       },
-      confirmButton = { TextButton(onClick = { if (draft.isNotBlank()) onSave(draft.trim()); editing = false }) { Text("保存") } },
-      dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } }
+      confirmButton = { TextButton(onClick = { if (draft.isNotBlank()) onSave(draft.trim()); editing = false }) { Text("淇濆瓨") } },
+      dismissButton = { TextButton(onClick = { editing = false }) { Text("鍙栨秷") } }
     )
   }
 }
@@ -148,49 +148,49 @@ fun TextRow(title: String, value: String, desc: String? = null, numeric: Boolean
 fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
   Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
-      IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "返回") }
+      IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "杩斿洖") }
       Column(Modifier.weight(1f)) {
-        Text("设置", style = MaterialTheme.typography.headlineSmall)
-        Text("改动即时保存", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("璁剧疆", style = MaterialTheme.typography.headlineSmall)
+        Text("鏀瑰姩鍗虫椂淇濆瓨", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     }
 
-    SettingGroup("外观") {
+    SettingGroup("澶栬") {
       Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        RowTitle("主题模式", "Material 3 Expressive，深浅两套")
-        SelectSheet("主题模式", listOf("跟随系统", "深色", "浅色"), repo.themeMode, { it }) { repo.setTheme(it) }
+        RowTitle("涓婚妯″紡", "Material 3 Expressive锛屾繁娴呬袱濂?)
+        SelectSheet("涓婚妯″紡", listOf("璺熼殢绯荤粺", "娣辫壊", "娴呰壊"), repo.themeMode, { it }) { repo.setTheme(it) }
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SwitchRow("莫奈取色（动态取色）", "从系统壁纸取主色，Android 12+ 生效", repo.monet) { repo.setMonet(it) }
+      SwitchRow("鑾鍙栬壊锛堝姩鎬佸彇鑹诧級", "浠庣郴缁熷绾稿彇涓昏壊锛孉ndroid 12+ 鐢熸晥", repo.monet) { repo.updateMonet(it) }
     }
 
     SettingGroup("VPN") {
-      TextRow("VPN DNS", repo.vpnDns, "仅支持 IPv4 / IPv6 地址") { repo.setVpnDns(it) }
+      TextRow("VPN DNS", repo.vpnDns, "浠呮敮鎸?IPv4 / IPv6 鍦板潃") { repo.updateVpnDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        RowTitle("VPN 是否绕过局域网")
-        SelectSheet("绕过局域网", listOf("绕过", "不绕过"), repo.bypassLan, { it }) { repo.setBypassLan(it) }
+        RowTitle("VPN 鏄惁缁曡繃灞€鍩熺綉")
+        SelectSheet("缁曡繃灞€鍩熺綉", listOf("缁曡繃", "涓嶇粫杩?), repo.bypassLan, { it }) { repo.updateBypassLan(it) }
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      TextRow("VPN MTU", repo.mtu, "默认 1500", numeric = true) { repo.setMtu(it) }
+      TextRow("VPN MTU", repo.mtu, "榛樿 1500", numeric = true) { repo.updateMtu(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SwitchRow("启用 IPv6", "为 VPN 接口添加 IPv6 地址和路由", repo.ipv6) { repo.setIpv6(it) }
+      SwitchRow("鍚敤 IPv6", "涓?VPN 鎺ュ彛娣诲姞 IPv6 鍦板潃鍜岃矾鐢?, repo.ipv6) { repo.updateIpv6(it) }
     }
 
-    SettingGroup("DNS 与路由") {
-      SwitchRow("启用本地 DNS", "由内核处理，绕过局域网与大陆地址时建议开启", repo.localDns) { repo.setLocalDns(it) }
+    SettingGroup("DNS 涓庤矾鐢?) {
+      SwitchRow("鍚敤鏈湴 DNS", "鐢卞唴鏍稿鐞嗭紝缁曡繃灞€鍩熺綉涓庡ぇ闄嗗湴鍧€鏃跺缓璁紑鍚?, repo.localDns) { repo.updateLocalDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      TextRow("远程 DNS", repo.remoteDns) { repo.setRemoteDns(it) }
+      TextRow("杩滅▼ DNS", repo.remoteDns) { repo.updateRemoteDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      TextRow("直连 DNS", repo.directDns, "国内解析用") { repo.setDirectDns(it) }
+      TextRow("鐩磋繛 DNS", repo.directDns, "鍥藉唴瑙ｆ瀽鐢?) { repo.updateDirectDns(it) }
     }
 
-    SettingGroup("代理与测速") {
-      TextRow("本地监听端口", repo.localPort, numeric = true) { repo.setLocalPort(it) }
+    SettingGroup("浠ｇ悊涓庢祴閫?) {
+      TextRow("鏈湴鐩戝惉绔彛", repo.localPort, numeric = true) { repo.updateLocalPort(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SwitchRow("Sniffing 流量嗅探", "把域名还原给路由规则", repo.sniffing) { repo.setSniffing(it) }
+      SwitchRow("Sniffing 娴侀噺鍡呮帰", "鎶婂煙鍚嶈繕鍘熺粰璺敱瑙勫垯", repo.sniffing) { repo.updateSniffing(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SwitchRow("routeOnly", "只按域名路由，不解析目标 IP", repo.routeOnly) { repo.setRouteOnly(it) }
+      SwitchRow("routeOnly", "鍙寜鍩熷悕璺敱锛屼笉瑙ｆ瀽鐩爣 IP", repo.routeOnly) { repo.updateRouteOnly(it) }
     }
 
     Spacer(Modifier.height(24.dp))
