@@ -1425,7 +1425,7 @@ pub async fn set_system_proxy(
     app: AppHandle,
     state: State<'_, AppState>,
     enabled: bool,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     let (port, bypass, tun_enable) = {
         let store = state.store.read().await;
         (
@@ -1444,7 +1444,7 @@ pub async fn set_system_proxy(
         }
     }
     let backup = state.paths.data_dir.join("proxy_backup.txt");
-    crate::sysproxy::set_system_proxy(enabled, port, &backup, &bypass)?;
+    let message = crate::sysproxy::set_system_proxy(enabled, port, &backup, &bypass)?;
     {
         let mut store = state.store.write().await;
         store.settings.system_proxy = enabled;
@@ -1452,7 +1452,21 @@ pub async fn set_system_proxy(
     }
     state.persist_store().await.map_err(|error| error.to_string())?;
     let _ = app.emit("system-proxy", json!({ "enabled": enabled }));
-    Ok(())
+    Ok(json!({ "enabled": enabled, "message": message }))
+}
+
+/// IE / WinINET 代理的现场诊断：开关、地址、端口是否还活着、有没有 PAC 脚本
+/// 在抢方向盘。首页的"代理网络"开关和设置页的"IE 代理"一行都吃这份数据。
+#[tauri::command]
+pub async fn proxy_diagnose(state: State<'_, AppState>) -> Result<Value, String> {
+    let port = {
+        let store = state.store.read().await;
+        store.settings.mixed_port
+    };
+    let backup_path = state.paths.data_dir.join("proxy_backup.txt");
+    let mut value = crate::sysproxy::diagnose(&backup_path, port);
+    value["port"] = json!(port);
+    Ok(value)
 }
 
 /// The three-state system proxy switch v2rayN exposes: `off` clears it, `auto`
@@ -1500,11 +1514,11 @@ pub async fn set_system_proxy_mode(
         }
     }
     let backup = state.paths.data_dir.join("proxy_backup.txt");
-    match mode {
+    let message = match mode {
         "auto" => crate::sysproxy::set_system_proxy(true, port, &backup, &bypass)?,
         "off" => crate::sysproxy::set_system_proxy(false, port, &backup, &bypass)?,
-        _ => {}
-    }
+        _ => String::new(),
+    };
     {
         let mut store = state.store.write().await;
         store.settings.system_proxy_mode = mode.to_string();
@@ -1519,7 +1533,7 @@ pub async fn set_system_proxy_mode(
         "system-proxy",
         json!({ "mode": mode, "enabled": mode == "auto" }),
     );
-    Ok(json!({ "mode": mode }))
+    Ok(json!({ "mode": mode, "message": message }))
 }
 
 /// What Windows currently thinks the proxy is, for the settings page. Reading

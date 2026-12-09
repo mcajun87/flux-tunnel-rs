@@ -283,7 +283,9 @@ function renderHome() {
   $("#sw-system-proxy").checked = !!settings.system_proxy;
   $("#sw-tun").checked = !!settings.tun_enable;
   $("#sw-auto-connect").checked = !!settings.auto_connect;
+  // 关的方向永远可点：代理指向死端口断网时，用户必须能一键切回直连。
   $("#sw-system-proxy").disabled = !engineRunning() && !settings.system_proxy;
+  refreshProxyDetail();
 
   const logs = app.logs.slice(-3);
   $("#home-logs").innerHTML =
@@ -905,13 +907,38 @@ function renderSettings() {
   refreshSysProxyState();
 }
 
+/// IE / WinINET 代理现状的一句话描述，首页开关和设置页共用。
+function proxyDetailText(info) {
+  if (!info) return "读取系统代理状态失败";
+  if (info.autoConfig) return `⚠ PAC 脚本 ${info.autoConfig} 正在生效，浏览器不一定走代理`;
+  if (!info.enable) return "当前直连：IE / 系统流量不经过代理";
+  if (info.ours) {
+    return info.listening
+      ? `已走代理：127.0.0.1:${info.port}`
+      : `⚠ 指向 127.0.0.1:${info.port}，端口没监听，会断网`;
+  }
+  if (info.dead) return `⚠ 指向 ${info.server}，端口没监听，浏览器会断网`;
+  return `指向 ${info.server}（其他程序设置的）`;
+}
+
+async function refreshProxyDetail(info) {
+  const sub = $("#sw-proxy-sub");
+  if (!sub) return;
+  try {
+    sub.textContent = proxyDetailText(info || (await invoke("proxy_diagnose")));
+  } catch (error) {
+    sub.textContent = `读取代理状态失败：${error}`;
+  }
+}
+
 async function refreshSysProxyState() {
   const el = $("#sysproxy-state");
   if (!el) return;
   try {
-    const info = await invoke("system_proxy_status");
-    el.textContent = info.text + (info.backup ? " · 保留了启用前的原值" : "");
-    el.dataset.ours = info.enabled && info.ours ? "1" : "";
+    const info = await invoke("proxy_diagnose");
+    el.textContent = proxyDetailText(info) + (info.backup ? " · 保留了启用前的原值" : "");
+    el.dataset.ours = info.enable && info.ours ? "1" : "";
+    refreshProxyDetail(info);
   } catch (error) {
     el.textContent = `读取失败：${error}`;
   }
@@ -1152,9 +1179,11 @@ function bindHome() {
     const enabled = event.target.checked;
     event.target.disabled = true;
     try {
-      await invoke("set_system_proxy", { enabled });
+      const result = await invoke("set_system_proxy", { enabled });
       app.state.settings.system_proxy = enabled;
-      toast(enabled ? "系统代理已开启" : "系统代理已关闭", "success");
+      toast(result?.message || (enabled ? "已走代理" : "已切回直连"), "success");
+      refreshProxyDetail();
+      if (app.page === "settings") refreshSysProxyState();
     } catch (error) {
       event.target.checked = !enabled;
       toast(String(error), "error");

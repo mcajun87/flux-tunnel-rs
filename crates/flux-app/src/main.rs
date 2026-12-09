@@ -218,6 +218,7 @@ fn main() {
             commands::set_system_proxy_mode,
             commands::system_proxy_status,
             commands::repair_system_proxy,
+            commands::proxy_diagnose,
             commands::set_tun,
             commands::set_mode,
             commands::start_engine,
