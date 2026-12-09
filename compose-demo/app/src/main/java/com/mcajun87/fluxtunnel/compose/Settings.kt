@@ -77,7 +77,7 @@ private fun androidx.compose.foundation.layout.RowScope.SelectSheet(
   Text(
     current + " ›",
     color = MaterialTheme.colorScheme.primary,
-    modifier = Modifier.clickable { open = true }
+    modifier = Modifier.clickable { open = true }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
   )
   if (open) {
     ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheetState) {
@@ -107,7 +107,13 @@ private fun TextRow(label: String, value: String, hint: String? = null, numeric:
   var draft by remember { mutableStateOf(value) }
   Row(Modifier.fillMaxWidth().clickable { draft = value; open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
     RowTitle(label, hint)
-    Text(value, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+    Text(
+      value,
+      color = MaterialTheme.colorScheme.primary,
+      maxLines = 1,
+      overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+      modifier = Modifier.widthIn(max = 190.dp)
+    )
   }
   if (open) {
     AlertDialog(
