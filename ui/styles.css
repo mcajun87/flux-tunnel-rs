@@ -2935,6 +2935,39 @@ body[data-theme="dark"] .node-row .node-speed.fast {
   word-break: break-all;
 }
 
+.info-card .about-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 2px 2px 12px;
+}
+
+.info-card .about-desc {
+  color: var(--muted, #8b93a1);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.info-card .info-dir-row {
+  align-items: center;
+}
+
+.info-card .info-dir {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.info-card .info-dir .info-value {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-2, #b7bec9);
+}
+
 /* 规则集卡里的自定义规则集列表（添加 / 一键导入之后追加在开关组下面） */
 .ruleset-extra {
   display: flex;

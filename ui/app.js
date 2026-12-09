@@ -949,10 +949,13 @@ function renderAbout() {
   if (!state) return;
   $("#app-version").textContent = `FluxTunnel v${state.version}`;
   $("#about-version").textContent = state.version;
-  const engineName = state.engine?.engine_name || "mihomo";
-  $("#about-engine").textContent = state.engine?.version
-    ? `${engineName} ${state.engine.version}`
-    : `${engineName}（未连接）`;
+  const engineEl = $("#about-engine");
+  if (engineEl) {
+    const engineName = state.engine?.engine_name || "mihomo";
+    engineEl.textContent = state.engine?.version
+      ? `${engineName} ${state.engine.version}`
+      : `${engineName}（未连接）`;
+  }
   $("#about-data").textContent = state.data_dir || "--";
   refreshXrayInfo().catch(() => {});
   renderInfoCards().catch(() => {});
