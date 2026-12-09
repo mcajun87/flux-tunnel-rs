@@ -1,0 +1,294 @@
+package com.mcajun87.fluxtunnel.compose
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Handyman
+
+/** M3 Expressive 形状：大圆角 + 全圆段 */
+val CardShape: Shape = RoundedCornerShape(32.dp)
+val InnerShape: Shape = RoundedCornerShape(20.dp)
+val PillShape: Shape = RoundedCornerShape(100)
+
+class MainActivity : ComponentActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+    setContent {
+      val ctx = LocalContext.current
+      val dark = androidx.compose.foundation.isSystemInDarkTheme()
+      val scheme = remember(dark) {
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+          (if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx)
+          else androidx.compose.material3.dynamicLightColorScheme(ctx))
+        else if (dark) darkColorScheme() else lightColorScheme()
+      }
+      MaterialTheme(
+        colorScheme = scheme,
+        shapes = Shapes(
+          extraSmall = RoundedCornerShape(10.dp),
+          small = RoundedCornerShape(16.dp),
+          medium = RoundedCornerShape(20.dp),
+          large = RoundedCornerShape(28.dp),
+          extraLarge = RoundedCornerShape(32.dp)
+        ),
+        typography = Typography().let { t ->
+          t.copy(
+            displaySmall = t.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
+            titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+          )
+        }
+      ) { Home() }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Home() {
+  var tab by remember { mutableIntStateOf(0) }
+  var running by remember { mutableStateOf(false) }
+  Scaffold(
+    containerColor = MaterialTheme.colorScheme.surface,
+    bottomBar = {
+      NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        listOf(
+          Triple("仪表盘", Icons.Filled.Dashboard, 0),
+          Triple("配置", Icons.Filled.List, 1),
+          Triple("工具", Icons.Filled.Handyman, 2)
+        ).forEach { (label, icon, idx) ->
+          NavigationBarItem(
+            selected = tab == idx,
+            onClick = { tab = idx },
+            icon = { Icon(icon, contentDescription = label) },
+            label = { Text(label) }
+          )
+        }
+      }
+    }
+  ) { pad ->
+    Column(Modifier.padding(pad).fillMaxSize().padding(horizontal = 16.dp)) {
+      when (tab) {
+        0 -> Dashboard(running) { running = !running }
+        1 -> Profiles()
+        else -> Tools()
+      }
+    }
+  }
+}
+
+@Composable
+fun Dashboard(running: Boolean, onToggle: () -> Unit) {
+  val cs = MaterialTheme.colorScheme
+  Spacer(Modifier.height(8.dp))
+  Text("仪表盘", style = MaterialTheme.typography.headlineMedium)
+  Spacer(Modifier.height(12.dp))
+  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(18.dp)) {
+      StatusPill(if (running) "已运行" else "未运行", running)
+      Spacer(Modifier.height(14.dp))
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+          Text("DE", color = cs.primary, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+          Text("未知节点", style = MaterialTheme.typography.titleMedium)
+          Text(if (running) "运行 00:03:12" else "选择一个节点后开始", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        CirclePlay(running, onToggle)
+      }
+    }
+  }
+  Spacer(Modifier.height(12.dp))
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    SpeedCard("上传", "0 B/s", "0 B", Modifier.weight(1f))
+    SpeedCard("下载", "0 B/s", "0 B", Modifier.weight(1f))
+  }
+  Spacer(Modifier.height(12.dp))
+  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(18.dp)) {
+      Text("出站模式", style = MaterialTheme.typography.titleMedium)
+      Spacer(Modifier.height(12.dp))
+      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("规则", "全局", "直连").forEachIndexed { i, label ->
+          val selected = i == 0
+          Box(
+            Modifier.weight(1f).height(46.dp).clip(InnerShape)
+              .background(if (selected) cs.secondaryContainer else cs.surfaceContainerHigh)
+              .clickable { },
+            contentAlignment = Alignment.Center
+          ) {
+            Text(label, color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant, fontWeight = FontWeight.Medium)
+          }
+        }
+      }
+    }
+  }
+  Spacer(Modifier.height(12.dp))
+  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(18.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(cs.primary.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+          Text("内", color = cs.primary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+          Text("内置订阅", style = MaterialTheme.typography.titleMedium)
+          Text("138 个节点 · 随包下发", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        Text("更新", color = cs.primary, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { })
+      }
+    }
+  }
+  Spacer(Modifier.weight(1f))
+}
+
+@Composable
+fun CirclePlay(running: Boolean, onToggle: () -> Unit) {
+  val cs = MaterialTheme.colorScheme
+  val source = remember { MutableInteractionSource() }
+  val pressed by source.collectIsPressedAsState()
+  val scale by animateFloatAsState(
+    targetValue = if (pressed) 0.88f else 1f,
+    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
+  )
+  Box(
+    Modifier.size(64.dp).scale(scale)
+      .clip(PillShape)
+      .background(if (running) cs.primary else cs.surfaceContainerHighest)
+      .clickable(interactionSource = source, indication = null, onClick = onToggle),
+    contentAlignment = Alignment.Center
+  ) {
+    Icon(
+      if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+      contentDescription = null,
+      tint = if (running) cs.onPrimary else cs.onSurfaceVariant
+    )
+  }
+}
+
+@Composable
+fun StatusPill(text: String, on: Boolean) {
+  val cs = MaterialTheme.colorScheme
+  Row(
+    Modifier.clip(PillShape).background(if (on) cs.primary.copy(alpha = 0.16f) else cs.surfaceContainerHigh)
+      .padding(horizontal = 12.dp, vertical = 6.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    Box(Modifier.size(7.dp).clip(PillShape).background(if (on) cs.primary else cs.outline))
+    Spacer(Modifier.width(8.dp))
+    Text(text, style = MaterialTheme.typography.labelMedium, color = if (on) cs.primary else cs.onSurfaceVariant)
+  }
+}
+
+@Composable
+fun SpeedCard(title: String, rate: String, total: String, modifier: Modifier = Modifier) {
+  val cs = MaterialTheme.colorScheme
+  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = modifier) {
+    Column(Modifier.padding(16.dp)) {
+      Text(title, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+      Spacer(Modifier.height(10.dp))
+      Text(rate, style = MaterialTheme.typography.titleLarge)
+      Spacer(Modifier.height(2.dp))
+      Text("累计 $total", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+    }
+  }
+}
+
+@Composable
+fun Profiles() {
+  val cs = MaterialTheme.colorScheme
+  Spacer(Modifier.height(8.dp))
+  Text("配置", style = MaterialTheme.typography.headlineMedium)
+  Spacer(Modifier.height(12.dp))
+  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(18.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+          Text("内", color = cs.primary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+          Text("内置订阅", style = MaterialTheme.typography.titleMedium)
+          Text("内置 · 随包下发 · 138 节点", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        }
+        Text("更新", color = cs.primary, fontWeight = FontWeight.Medium)
+      }
+    }
+  }
+  Spacer(Modifier.height(12.dp))
+  Box(
+    Modifier.fillMaxWidth().clip(InnerShape).background(cs.surfaceContainerHigh).clickable { }.padding(16.dp),
+    contentAlignment = Alignment.Center
+  ) { Text("＋ 添加配置", color = cs.primary, fontWeight = FontWeight.Medium) }
+}
+
+@Composable
+fun Tools() {
+  val cs = MaterialTheme.colorScheme
+  Spacer(Modifier.height(8.dp))
+  Text("工具", style = MaterialTheme.typography.headlineMedium)
+  Spacer(Modifier.height(12.dp))
+  RowsCard(listOf("节点" to "138", "请求" to "", "资源" to ""))
+  Spacer(Modifier.height(12.dp))
+  Text("设置", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+  RowsCard(listOf(
+    "语言" to "auto", "主题" to "跟随系统", "莫奈取色" to "", "分应用" to "",
+    "备份与还原" to "", "进阶配置" to "", "常规" to ""
+  ))
+  Spacer(Modifier.height(12.dp))
+  Text("其他", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+  RowsCard(listOf("免责声明" to "", "关于" to "0.1.13"))
+  Spacer(Modifier.weight(1f))
+}
+
+@Composable
+fun RowsCard(rows: List<Pair<String, String>>) {
+  val cs = MaterialTheme.colorScheme
+  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(vertical = 6.dp)) {
+      rows.forEach { (k, v) ->
+        Row(
+          Modifier.fillMaxWidth().clickable { }.padding(horizontal = 18.dp, vertical = 16.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(k, modifier = Modifier.weight(1f))
+          if (v.isNotEmpty()) Text(v, color = cs.onSurfaceVariant)
+          Spacer(Modifier.width(6.dp))
+          Text("›", color = cs.onSurfaceVariant)
+        }
+      }
+    }
+  }
+}
