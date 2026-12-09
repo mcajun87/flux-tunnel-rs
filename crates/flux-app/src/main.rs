@@ -6,6 +6,7 @@ mod state;
 mod subscription;
 mod sysproxy;
 mod tray;
+mod unlock;
 mod xray;
 
 use std::time::Duration;
@@ -231,6 +232,8 @@ fn main() {
             commands::list_connections,
             commands::close_connection,
             commands::probe_unlock,
+            unlock::unlock_items,
+            unlock::unlock_check,
             commands::bing_wallpapers,
             commands::quit_app,
         ])

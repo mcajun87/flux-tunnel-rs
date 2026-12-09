@@ -1800,90 +1800,205 @@ function bindConnections() {
 /* unlock test                                                         */
 /* ------------------------------------------------------------------ */
 
-const UNLOCK_SERVICES = [
-  ["bilibili_cn", "哔哩哔哩大陆"],
-  ["bilibili_hk", "哔哩哔哩港澳台"],
-  ["bahamut", "Bahamut Anime"],
-  ["chatgpt", "ChatGPT Web"],
-  ["claude", "Claude"],
-  ["disney", "Disney+"],
-  ["gemini", "Gemini"],
-  ["muse", "Muse AI"],
-  ["netflix", "Netflix"],
-  ["prime", "Prime Video"],
-  ["spotify", "Spotify"],
-  ["tiktok", "TikTok"],
-  ["youtube", "YouTube Premium"],
-];
+/* 流媒体解锁检测：判定逻辑与状态字符串照 Clash Verge Rev 的 media-unlock。 */
 
-const unlockState = {};
+const UNLOCK_STORAGE_KEY = "fluxtunnel_unlock_results_v2";
+const UNLOCK_CONCURRENCY = 4;
 
-const UNLOCK_LABELS = {
-  idle: "待检测",
-  running: "检测中",
-  unlocked: "解锁",
-  restricted: "受限",
-  failed: "失败",
+const UNLOCK_STATUS = {
+  Pending: { label: "待检测", tone: "idle" },
+  Yes: { label: "解锁", tone: "ok" },
+  No: { label: "受限", tone: "bad" },
+  Risky: { label: "存疑", tone: "warn" },
+  Soon: { label: "即将上线", tone: "warn" },
+  "Originals Only": { label: "仅原创", tone: "warn" },
+  "No (IP Banned By Netflix)": { label: "IP 被封", tone: "bad" },
+  "No (IP Banned By Disney+)": { label: "IP 被封", tone: "bad" },
+  "No (Service Not Available)": { label: "服务不可用", tone: "bad" },
+  "Unsupported Country/Region": { label: "地区不支持", tone: "bad" },
+  Unknown: { label: "未知", tone: "idle" },
 };
+
+const unlockState = { items: [], loading: new Set(), all: false };
+
+function unlockTone(status) {
+  if (status && status.startsWith("Failed")) return "bad";
+  return UNLOCK_STATUS[status]?.tone ?? "idle";
+}
+
+function unlockLabel(status) {
+  if (status && status.startsWith("Failed")) return status;
+  return UNLOCK_STATUS[status]?.label ?? status ?? "待检测";
+}
+
+function unlockEscape(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[ch]);
+}
+
+function saveUnlockResults() {
+  try {
+    localStorage.setItem(UNLOCK_STORAGE_KEY, JSON.stringify(unlockState.items));
+  } catch (error) {
+    /* 存不下就只留内存里的结果 */
+  }
+}
+
+function mergeUnlockItems(items) {
+  let stored = [];
+  try {
+    stored = JSON.parse(localStorage.getItem(UNLOCK_STORAGE_KEY) || "[]");
+  } catch (error) {
+    stored = [];
+  }
+  if (!Array.isArray(stored)) stored = [];
+  const saved = new Map(
+    stored
+      .filter((item) => item && typeof item.name === "string")
+      .map((item) => [item.name.trim().toLowerCase(), item]),
+  );
+  return items
+    .map((item) => {
+      const hit = saved.get(item.name.trim().toLowerCase());
+      if (!hit) return item;
+      // 上次已经有结果的，直接带出来，不用等重新检测。
+      return {
+        ...item,
+        status: hit.status || item.status,
+        region: hit.region ?? item.region,
+        check_time: hit.check_time ?? item.check_time,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function loadUnlockItems() {
+  try {
+    unlockState.items = mergeUnlockItems(await invoke("unlock_items"));
+  } catch (error) {
+    unlockState.items = [];
+  }
+  renderUnlock();
+}
+
+function unlockCard(item) {
+  const loading = unlockState.loading.has(item.name);
+  const status = loading ? "Pending" : item.status || "Pending";
+  const tone = loading ? "idle" : unlockTone(status);
+  return `
+    <div class="unlock-card ${tone}${loading ? " running" : ""}">
+      <div class="unlock-head">
+        <span class="unlock-name">${unlockEscape(item.name)}</span>
+        <button class="unlock-refresh${loading ? " spin" : ""}" data-name="${unlockEscape(item.name)}" title="重新检测">
+          <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+        </button>
+      </div>
+      <div class="unlock-chips">
+        <span class="unlock-pill ${tone}">${loading ? "检测中" : unlockEscape(unlockLabel(status))}</span>
+        ${item.region ? `<span class="unlock-region">${unlockEscape(item.region)}</span>` : ""}
+      </div>
+      <div class="unlock-foot">${unlockEscape(item.check_time || "-- --")}</div>
+    </div>`;
+}
 
 function renderUnlock() {
   const grid = $("#unlock-grid");
   if (!grid) return;
-  grid.innerHTML = UNLOCK_SERVICES.map(([id, name]) => {
-    const item = unlockState[id] ?? {};
-    const state = item.state ?? "idle";
-    const foot = item.latency ? `${item.latency} ms` : item.detail ? escapeHtml(item.detail) : "未检测";
-    return `
-      <div class="unlock-card ${state}">
-        <div class="unlock-head">
-          <span class="unlock-name">${name}</span>
-          <button class="unlock-refresh" data-service="${id}" title="重新检测">
-            <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
-          </button>
-        </div>
-        <span class="unlock-pill ${state}">${UNLOCK_LABELS[state] ?? "待检测"}</span>
-        <div class="unlock-foot">${foot}</div>
-      </div>`;
-  }).join("");
+  grid.innerHTML = unlockState.items.map(unlockCard).join("");
 }
 
-async function runUnlock(id) {
-  unlockState[id] = { state: "running" };
+async function runUnlockOne(name) {
+  if (unlockState.loading.has(name)) return;
+  unlockState.loading.add(name);
   renderUnlock();
   try {
-    const result = await invoke("probe_unlock", { service: id });
-    unlockState[id] = { state: result.state, latency: result.latency, detail: result.detail };
+    const result = await invoke("unlock_check", { name });
+    unlockState.items = unlockState.items.map((item) =>
+      item.name === name ? result : item,
+    );
+    saveUnlockResults();
   } catch (error) {
-    unlockState[id] = { state: "failed", detail: String(error) };
+    unlockState.items = unlockState.items.map((item) =>
+      item.name === name
+        ? { ...item, status: "Failed", region: null, check_time: new Date().toLocaleString() }
+        : item,
+    );
+    toast(`${name}：${String(error)}`, "error");
+  } finally {
+    unlockState.loading.delete(name);
+    renderUnlock();
   }
-  renderUnlock();
 }
 
 async function runUnlockAll() {
+  if (unlockState.all) return;
   const button = $("#unlock-all");
+  unlockState.all = true;
+  const names = unlockState.items.map((item) => item.name);
+  unlockState.loading = new Set(names);
   if (button) {
     button.disabled = true;
     button.textContent = "检测中…";
   }
-  await Promise.all(UNLOCK_SERVICES.map(([id]) => runUnlock(id)));
+  renderUnlock();
+
+  // 和 Clash Verge Rev 一样限制 4 个并发，避免一次把出口打死。
+  const queue = names.slice();
+  const worker = async () => {
+    while (queue.length) {
+      const name = queue.shift();
+      unlockState.loading.delete(name);
+      unlockState.loading.add(name);
+      try {
+        const result = await invoke("unlock_check", { name });
+        unlockState.items = unlockState.items.map((item) =>
+          item.name === name ? result : item,
+        );
+      } catch (error) {
+        unlockState.items = unlockState.items.map((item) =>
+          item.name === name
+            ? { ...item, status: "Failed", region: null, check_time: new Date().toLocaleString() }
+            : item,
+        );
+      }
+      unlockState.loading.delete(name);
+      renderUnlock();
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(UNLOCK_CONCURRENCY, names.length) }, worker),
+  );
+
+  saveUnlockResults();
+  unlockState.loading = new Set();
+  unlockState.all = false;
   if (button) {
     button.disabled = false;
     button.textContent = "测试全部";
   }
+  renderUnlock();
 }
 
 function bindUnlock() {
   const grid = $("#unlock-grid");
   if (grid) {
-    renderUnlock();
+    loadUnlockItems();
     grid.addEventListener("click", (event) => {
       const button = event.target.closest(".unlock-refresh");
       if (!button) return;
-      runUnlock(button.dataset.service);
+      runUnlockOne(button.dataset.name);
     });
   }
   const all = $("#unlock-all");
-  if (all) all.addEventListener("click", runUnlockAll);
+  if (all && !all.dataset.bound) {
+    all.dataset.bound = "1";
+    all.addEventListener("click", runUnlockAll);
+  }
 }
 
 function onTraffic(payload) {
