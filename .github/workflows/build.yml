@@ -76,6 +76,8 @@ jobs:
           $line = Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1
           if (-not $line) { throw "version not found in Cargo.toml" }
           $version = $line.Matches[0].Groups[1].Value
+          $conf = Get-Content -LiteralPath "crates/flux-app/tauri.conf.json" -Raw | ConvertFrom-Json
+          if ($conf.version -ne $version) { throw "tauri.conf.json version $($conf.version) does not match Cargo.toml $version" }
           "version=$version" >> $env:GITHUB_OUTPUT
 
       - name: Publish to Release
