@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
 fun Home() {
   var tab by remember { mutableIntStateOf(0) }
   var running by remember { mutableStateOf(false) }
+  var nodesOpen by remember { mutableStateOf(false) }
   Scaffold(
     containerColor = MaterialTheme.colorScheme.surface,
     bottomBar = {
@@ -98,10 +99,12 @@ fun Home() {
     }
   ) { pad ->
     Column(Modifier.padding(pad).fillMaxSize().padding(horizontal = 16.dp)) {
-      when (tab) {
+      if (nodesOpen) {
+        NodesScreen { nodesOpen = false }
+      } else when (tab) {
         0 -> Dashboard(running) { running = !running }
         1 -> Profiles()
-        else -> Tools()
+        else -> Tools { nodesOpen = true }
       }
     }
   }
@@ -110,6 +113,7 @@ fun Home() {
 @Composable
 fun Dashboard(running: Boolean, onToggle: () -> Unit) {
   val cs = MaterialTheme.colorScheme
+  val count = remember { NodeStore.load(androidx.compose.ui.platform.LocalContext.current).size }
   Spacer(Modifier.height(8.dp))
   Text("仪表盘", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
@@ -165,7 +169,7 @@ fun Dashboard(running: Boolean, onToggle: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
           Text("内置订阅", style = MaterialTheme.typography.titleMedium)
-          Text("138 个节点 · 随包下发", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+          Text("$count 个节点 · 随包下发", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
         Text("更新", color = cs.primary, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { })
       }
@@ -229,6 +233,7 @@ fun SpeedCard(title: String, rate: String, total: String, modifier: Modifier = M
 @Composable
 fun Profiles() {
   val cs = MaterialTheme.colorScheme
+  val count = remember { NodeStore.load(androidx.compose.ui.platform.LocalContext.current).size }
   Spacer(Modifier.height(8.dp))
   Text("配置", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
@@ -241,7 +246,7 @@ fun Profiles() {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
           Text("内置订阅", style = MaterialTheme.typography.titleMedium)
-          Text("内置 · 随包下发 · 138 节点", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+          Text("内置 · 随包下发 · $count 节点", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         }
         Text("更新", color = cs.primary, fontWeight = FontWeight.Medium)
       }
@@ -255,12 +260,14 @@ fun Profiles() {
 }
 
 @Composable
-fun Tools() {
+fun Tools(onOpenNodes: () -> Unit = {}) {
   val cs = MaterialTheme.colorScheme
+  val ctx = androidx.compose.ui.platform.LocalContext.current
+  val count = remember { NodeStore.load(ctx).size }
   Spacer(Modifier.height(8.dp))
   Text("工具", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
-  RowsCard(listOf("节点" to "138", "请求" to "", "资源" to ""))
+  RowsCard(listOf("节点" to "$count", "请求" to "", "资源" to ""), onClick = { idx -> if (idx == 0) onOpenNodes() })
   Spacer(Modifier.height(12.dp))
   Text("设置", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
   RowsCard(listOf(
@@ -274,13 +281,13 @@ fun Tools() {
 }
 
 @Composable
-fun RowsCard(rows: List<Pair<String, String>>) {
+fun RowsCard(rows: List<Pair<String, String>>, onClick: (Int) -> Unit = {}) {
   val cs = MaterialTheme.colorScheme
   Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(vertical = 6.dp)) {
-      rows.forEach { (k, v) ->
+      rows.forEachIndexed { i, (k, v) ->
         Row(
-          Modifier.fillMaxWidth().clickable { }.padding(horizontal = 18.dp, vertical = 16.dp),
+          Modifier.fillMaxWidth().clickable { onClick(i) }.padding(horizontal = 18.dp, vertical = 16.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
           Text(k, modifier = Modifier.weight(1f))
