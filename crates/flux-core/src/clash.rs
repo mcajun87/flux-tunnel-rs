@@ -330,7 +330,19 @@ fn probe_rules() -> Vec<String> {
 /// Render the structured custom rule table. Values are validated here because
 /// a half typed row must never reach mihomo: it refuses to start on a rule it
 /// cannot parse. `RAW` rows keep whatever the user typed (legacy escape hatch).
-fn push_rule_rows(rules: &mut Vec<String>, rows: &[RuleRow], no_resolve: bool) {
+///
+/// `layered` mirrors Xray's `IPIfNonMatch`: IP rules are emitted into `ip` so the
+/// caller can place them after the domain rules, because in that strategy a
+/// domain is only resolved once no domain rule matched. Without layering every
+/// rule lands in `domain` and keeps the user's order, which is `IPOnDemand`
+/// (resolve as soon as an IP rule is reached).
+fn push_rule_rows(
+    domain: &mut Vec<String>,
+    ip: &mut Vec<String>,
+    rows: &[RuleRow],
+    no_resolve: bool,
+    layered: bool,
+) {
     for row in rows.iter().filter(|row| row.enabled) {
         let value = row.value.trim();
         if value.is_empty() {
@@ -339,7 +351,7 @@ fn push_rule_rows(rules: &mut Vec<String>, rows: &[RuleRow], no_resolve: bool) {
         let kind = row.kind.trim().to_ascii_uppercase();
         if kind == "RAW" {
             if value.contains(',') && !value.starts_with('#') && !value.starts_with("//") {
-                rules.push(value.to_string());
+                domain.push(value.to_string());
             }
             continue;
         }
@@ -359,17 +371,20 @@ fn push_rule_rows(rules: &mut Vec<String>, rows: &[RuleRow], no_resolve: bool) {
         if !kind_ok || !policy_ok || value.contains(',') {
             continue;
         }
-        let is_ip = matches!(kind.as_str(), "IP-CIDR" | "IP-CIDR6");
-        if is_ip {
-            if !value.contains('/') {
-                continue;
-            }
-            if no_resolve {
-                rules.push(format!("{kind},{value},{policy},no-resolve"));
-                continue;
-            }
+        let is_ip = matches!(kind.as_str(), "IP-CIDR" | "IP-CIDR6" | "GEOIP");
+        if matches!(kind.as_str(), "IP-CIDR" | "IP-CIDR6") && !value.contains('/') {
+            continue;
         }
-        rules.push(format!("{kind},{value},{policy}"));
+        if matches!(kind.as_str(), "IP-CIDR" | "IP-CIDR6") && no_resolve {
+            domain.push(format!("{kind},{value},{policy},no-resolve"));
+            continue;
+        }
+        let line = format!("{kind},{value},{policy}");
+        if is_ip && layered {
+            ip.push(line);
+        } else {
+            domain.push(line);
+        }
     }
 }
 
@@ -497,6 +512,22 @@ fn rule_provider_section(
 ///
 /// Order is LAN/loopback → user rules → rule sets → probe exceptions → preset
 /// tail, so a hand written rule always wins over an imported set.
+/// 结构化规则表 + 旧文本规则，按依赖的解析策略排成两层。
+///
+/// * `AsIs` / `IPOnDemand`：保持用户顺序，IP 规则在该出现的位置解析。
+/// * `IPIfNonMatch`：域名规则先跑完，IP 规则统一挪到后面，只有域名规则全不
+///   命中时才会去解析——和 Xray 的 `IPIfNonMatch` 是同一套语义。
+fn push_layered_rules(rules: &mut Vec<String>, opts: &EngineOptions, no_resolve: bool) {
+    let layered = opts.rule_resolve == "ipifnonmatch";
+    let mut domain = Vec::new();
+    let mut ip = Vec::new();
+    push_rule_rows(&mut domain, &mut ip, &opts.rule_rows, no_resolve, layered);
+    rules.extend(domain);
+    // 旧文本规则无法安全分类，保持原位置，排在域名规则之后、IP 规则之前。
+    push_custom_rules(rules, &opts.custom_rules);
+    rules.extend(ip);
+}
+
 fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
     let mut rules = local_rules();
     let proxy_target = if has_proxy { PROXY_GROUP } else { "DIRECT" };
@@ -511,15 +542,13 @@ fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
             return rules;
         }
         "blacklist" => {
-            push_rule_rows(&mut rules, &opts.rule_rows, no_resolve);
-            push_custom_rules(&mut rules, &opts.custom_rules);
+            push_layered_rules(&mut rules, opts, no_resolve);
             rules.extend(set_rules);
             rules.extend(probe_rules());
             rules.push(format!("MATCH,{proxy_target}"));
         }
         _ => {
-            push_rule_rows(&mut rules, &opts.rule_rows, no_resolve);
-            push_custom_rules(&mut rules, &opts.custom_rules);
+            push_layered_rules(&mut rules, opts, no_resolve);
             rules.extend(set_rules);
             rules.extend(probe_rules());
             rules.push("GEOIP,CN,DIRECT".to_string());
@@ -626,6 +655,36 @@ mod tests {
         };
         let rules = generate_rules(&opts, true);
         assert!(rules.contains(&"IP-CIDR,10.9.0.0/16,DIRECT,no-resolve".to_string()));
+    }
+
+    #[test]
+    fn ip_if_non_match_reorders_ip_rules_behind_domain_rules() {
+        let rows = vec![
+            row("DOMAIN", "first.com", "PROXY", true),
+            row("IP-CIDR", "10.1.0.0/16", "DIRECT", true),
+            row("DOMAIN-SUFFIX", "last.com", "REJECT", true),
+        ];
+        let ordered = EngineOptions {
+            route_profile: "bypass".to_string(),
+            rule_resolve: "ipifnonmatch".to_string(),
+            rule_rows: rows.clone(),
+            ..EngineOptions::default()
+        };
+        let as_is = EngineOptions {
+            rule_resolve: "ipondemand".to_string(),
+            rule_rows: rows,
+            ..EngineOptions::default()
+        };
+        let rules = generate_rules(&ordered, true);
+        let first = rules.iter().position(|r| r.contains("first.com")).unwrap();
+        let last = rules.iter().position(|r| r.contains("last.com")).unwrap();
+        let ip = rules.iter().position(|r| r.contains("10.1.0.0/16")).unwrap();
+        assert!(first < last && last < ip, "域名规则必须排在 IP 规则之前：{rules:?}");
+
+        let as_is_rules = generate_rules(&as_is, true);
+        let ip2 = as_is_rules.iter().position(|r| r.contains("10.1.0.0/16")).unwrap();
+        let last2 = as_is_rules.iter().position(|r| r.contains("last.com")).unwrap();
+        assert!(ip2 < last2, "IPOnDemand 保持用户顺序：{as_is_rules:?}");
     }
 
     fn node(id: u64, name: &str) -> Node {

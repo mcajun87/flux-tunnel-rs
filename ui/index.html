@@ -470,7 +470,7 @@
                 <div class="setting-row">
                   <div class="setting-text">
                     <div class="setting-title">IP 规则解析策略</div>
-                    <div class="setting-desc">和 v2rayN「路由设置」的域名解析策略对齐：AsIs 不解析域名，IP 规则只对真正的 IP 流量生效；IPIfNonMatch 域名规则全不命中才解析去匹配 IP 规则；IPOnDemand 遇到 IP 规则就解析。mihomo 只有「解析 / 不解析」两态，后两档写进内核的规则一致</div>
+                    <div class="setting-desc">照 v2rayN 的域名解析策略（写进内核就是 Xray 的 routing.domainStrategy）：AsIs 不解析域名，IP 规则一律带 no-resolve；IPOnDemand 保持规则原顺序，遇到 IP 规则就解析；IPIfNonMatch 域名规则全不命中才解析，实现上会把 IP 类规则排到域名规则之后</div>
                   </div>
                   <div class="setting-ctrl">
                     <select class="select" id="set-rule-resolve">
