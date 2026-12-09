@@ -84,7 +84,7 @@ cd crates/flux-app
 cargo tauri build
 ```
 
-CI（`.github/workflows/build.yml`）分两个任务：`windows` 下载 mihomo v1.19.x、Country.mmdb 与 Xray v26.11.9，跑 `cargo test -p flux-core`，出 NSIS 安装包并发布到 Release；`android` 拉 FlClash 官方 APK，重打包改名为 FluxTunnel 并签名，与 Windows 同版本同 Release 发布。Android 说明见 [`docs/ANDROID.md`](docs/ANDROID.md)。
+CI 拆成两个独立工作流：`.github/workflows/windows.yml` 下载 mihomo v1.19.x、Country.mmdb 与 Xray v26.11.9，跑 `cargo test -p flux-core`，出 NSIS 安装包并发布到 Release；`.github/workflows/android.yml` 拉 FlClash 官方 APK，重打包改名为 FluxTunnel 并签名，与 Windows 同版本同 Release 发布。版本号与发布说明分别取自 `Cargo.toml` 和 `docs/RELEASE_NOTES.md`。Android 说明见 [`docs/ANDROID.md`](docs/ANDROID.md)。
 
 ## 开发辅助
 
