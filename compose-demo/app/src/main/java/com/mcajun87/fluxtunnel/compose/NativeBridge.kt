@@ -13,29 +13,31 @@ object NativeBridge {
   external fun parseNodes(body: String): String
   external fun engineCount(body: String): String
 
-  fun coreVersion(): String =
-    if (!loaded) "kotlin" else runCatching { JSONObject(version()).optString("version", "?") }.getOrDefault("?")
+  fun coreVersion(): String {
+    if (!loaded) return "kotlin"
+    val raw = runCatching { version() }.getOrNull() ?: return "?"
+    return runCatching { JSONObject(raw).optString("version", "?") }.getOrDefault("?")
+  }
 
   /** 交给 Rust 解析订阅正文（明文或整段 base64 都可以）。 */
   fun nodes(body: String): List<NodeItem>? {
     if (!loaded) return null
-    return runCatching {
-      val root = JSONObject(parseNodes(body))
-      if (!root.optBoolean("ok")) return@runCatching null
-      val arr = root.getJSONArray("nodes")
-      buildList {
-        for (i in 0 until arr.length()) {
-          val o = arr.getJSONObject(i)
-          add(
-            NodeItem(
-              name = o.optString("name", "未命名"),
-              protocol = o.optString("protocol", "unknown").uppercase(),
-              server = o.optString("server", "—"),
-              port = o.optInt("port", 0)
-            )
-          )
-        }
-      }
-    }.getOrNull()
+    val raw = runCatching { parseNodes(body) }.getOrNull() ?: return null
+    val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+    if (!root.optBoolean("ok")) return null
+    val arr = root.optJSONArray("nodes") ?: return null
+    val out = ArrayList<NodeItem>(arr.length())
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      out.add(
+        NodeItem(
+          name = o.optString("name", "未命名"),
+          protocol = o.optString("protocol", "unknown").uppercase(),
+          server = o.optString("server", "—"),
+          port = o.optInt("port", 0)
+        )
+      )
+    }
+    return out
   }
 }
