@@ -426,6 +426,39 @@ const RULESET_PRESETS = [
   { id: "lancidr", alias: "局域网 IP", url: "https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt", behavior: "ipcidr", policy: "DIRECT", interval_hours: 0, enabled: true },
 ];
 
+/**
+ * v2rayN 路由设置里的「预定义规则集列表」：每一行是一整份分流规则，勾选即
+ * 生效、同一时间只用一套。数量列由后端按真实生成的规则条数统计，不猜。
+ */
+const ROUTE_PRESETS = [
+  { profile: "bypass", alias: "V4-绕过大陆(Whitelist)" },
+  { profile: "blacklist", alias: "V4-黑名单(Blacklist)" },
+  { profile: "global", alias: "V4-全局(Global)" },
+];
+
+async function renderRouteTable() {
+  const box = $("#route-table");
+  const select = $("#set-route-profile");
+  if (!box || !select) return;
+  const current = select.value || "bypass";
+  const counts = {};
+  try {
+    for (const row of await invoke("route_profiles")) counts[row.profile] = row.count;
+  } catch (error) {
+    counts.error = true;
+  }
+  box.innerHTML =
+    '<div class="route-head"><span></span><span>别名</span><span>数量</span><span>可选地址 (Url)</span></div>' +
+    ROUTE_PRESETS.map(
+      (row) => `<div class="route-row${row.profile === current ? " on" : ""}" data-profile="${row.profile}">
+        <input type="checkbox" class="checkbox"${row.profile === current ? " checked" : ""} />
+        <span class="route-alias">${row.alias}</span>
+        <span class="route-count">${counts[row.profile] ?? "--"}</span>
+        <span class="route-url">内置</span>
+      </div>`,
+    ).join("");
+}
+
 function rulesetRows() {
   if (!Array.isArray(app.ruleSetsEdit)) app.ruleSetsEdit = [];
   return app.ruleSetsEdit;
@@ -492,6 +525,17 @@ function bindRuleSets() {
       });
       renderRuleSets();
       markSettingsDirty();
+      return;
+    }
+    const routeRow = target.closest(".route-row");
+    if (routeRow && target.closest("#route-table")) {
+      const select = $("#set-route-profile");
+      const profile = routeRow.dataset.profile;
+      if (select && profile && select.value !== profile) {
+        select.value = profile;
+        markSettingsDirty();
+        renderRouteTable();
+      }
       return;
     }
     const del = target.closest("[data-act='del']");
@@ -582,6 +626,7 @@ function renderSettings() {
       ? "hosts"
       : "off";
   $("#set-route-profile").value = s.route_profile || "bypass";
+  renderRouteTable();
   $("#set-system-proxy-mode").value = s.system_proxy_mode || "off";
   $("#set-crash-dump").checked = !!s.crash_dump;
   $("#set-smart-select").value = s.smart_select || "latency";

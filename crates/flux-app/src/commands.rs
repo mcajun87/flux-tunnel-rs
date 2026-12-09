@@ -1612,6 +1612,21 @@ pub async fn xray_info(app: AppHandle, state: State<'_, AppState>) -> Result<Val
 }
 
 #[tauri::command]
+pub async fn route_profiles(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
+    let (rule_sets, custom_rules) = {
+        let store = state.store.read().await;
+        (
+            store.settings.rule_sets.clone(),
+            store.settings.custom_rules.clone(),
+        )
+    };
+    Ok(flux_core::clash::route_profile_counts(&rule_sets, &custom_rules)
+        .into_iter()
+        .map(|(profile, count)| json!({ "profile": profile, "count": count }))
+        .collect())
+}
+
+#[tauri::command]
 pub async fn export_config(state: State<'_, AppState>) -> Result<String, String> {
     let target = state.paths.data_dir.join("config-export.yaml");
     let (settings, nodes) = {

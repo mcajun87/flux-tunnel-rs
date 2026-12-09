@@ -227,6 +227,7 @@ fn main() {
             commands::open_data_dir,
             commands::xray_info,
             commands::export_config,
+            commands::route_profiles,
             commands::list_connections,
             commands::close_connection,
             commands::probe_unlock,

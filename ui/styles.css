@@ -2647,3 +2647,59 @@ body[data-theme="dark"] .node-row .node-speed.fast {
   color: var(--text-dim);
   padding: 8px 2px;
 }
+/* ---- route presets (v2rayN 预定义规则集列表) ---- */
+.route-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+.route-head,
+.route-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.route-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  padding: 0 2px;
+  white-space: nowrap;
+}
+.route-head > *:nth-child(1),
+.route-row > *:nth-child(1) {
+  flex: 0 0 36px;
+}
+.route-head > *:nth-child(2),
+.route-row > *:nth-child(2) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.route-head > *:nth-child(3),
+.route-row > *:nth-child(3) {
+  flex: 0 0 70px;
+}
+.route-head > *:nth-child(4),
+.route-row > *:nth-child(4) {
+  flex: 0 0 200px;
+}
+.route-row {
+  padding: 9px 2px;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.route-row:hover {
+  background: rgba(37, 99, 235, 0.06);
+}
+.route-row.on {
+  background: rgba(37, 99, 235, 0.09);
+}
+.route-count {
+  font-variant-numeric: tabular-nums;
+}
+.route-url {
+  font-size: 12px;
+  color: var(--text-dim);
+}

@@ -457,19 +457,6 @@
               </div>
               <div class="setting-group card">
                 <div class="group-head"><h4>路由</h4><p>哪些走代理、哪些直连</p></div>
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-title">分流策略</div>
-                    <div class="setting-desc">绕过大陆 = 国内直连、其余代理；黑名单 = 只有规则点名的域名走代理；全局 = 除局域网外全部走代理</div>
-                  </div>
-                  <div class="setting-ctrl">
-                    <select class="select" id="set-route-profile">
-                      <option value="bypass">绕过大陆（Whitelist）</option>
-                      <option value="blacklist">黑名单（Blacklist）</option>
-                      <option value="global">全局（Global）</option>
-                    </select>
-                  </div>
-                </div>
                 <div class="setting-row stack">
                   <div class="setting-text">
                     <div class="setting-title">系统代理例外地址</div>
@@ -737,7 +724,17 @@
               </div>
               </div>
               <div class="setting-group card ruleset-card">
-                <div class="group-head"><h4>规则集</h4><p>规则集管理</p></div>
+                <div class="group-head"><h4>规则集</h4><p>预定义分流方案</p></div>
+                <div class="ruleset-desc">每套是一整份分流规则，勾选就切换，同一时间只用一套；数量是按当前配置实际生成进内核的规则条数</div>
+                <div class="route-table" id="route-table"></div>
+                <select class="select" id="set-route-profile" style="display:none">
+                  <option value="bypass">绕过大陆（Whitelist）</option>
+                  <option value="blacklist">黑名单（Blacklist）</option>
+                  <option value="global">全局（Global）</option>
+                </select>
+              </div>
+              <div class="setting-group card ruleset-card">
+                <div class="group-head"><h4>远程规则文件</h4><p>rule-providers</p></div>
                 <div class="ruleset-bar">
                   <div class="ruleset-desc">远程规则文件交给 mihomo 自己下载并定期刷新，匹配顺序在手写规则之后、分流策略之前</div>
                   <div class="ruleset-toolbar">

@@ -451,6 +451,27 @@ fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
     rules
 }
 
+/// Rule count of each built-in route profile. v2rayN's 路由设置 table prints a
+/// 数量 column next to every preset profile, so the UI needs the real number
+/// instead of a hard coded guess.
+pub fn route_profile_counts(
+    rule_sets: &[RuleSet],
+    custom_rules: &[String],
+) -> Vec<(String, usize)> {
+    ["bypass", "blacklist", "global"]
+        .iter()
+        .map(|profile| {
+            let opts = EngineOptions {
+                route_profile: (*profile).to_string(),
+                rule_sets: rule_sets.to_vec(),
+                custom_rules: custom_rules.to_vec(),
+                ..EngineOptions::default()
+            };
+            ((*profile).to_string(), generate_rules(&opts, true).len())
+        })
+        .collect()
+}
+
 /// The Clash/Mihomo schema requires these fields to be lists. Older stores
 /// persisted them as comma separated strings, which Clash Verge rejects.
 fn normalize_list_fields(proxy: &mut Map<String, Value>) {
