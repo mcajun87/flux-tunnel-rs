@@ -3,54 +3,219 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d10" />
   <title>FluxTunnel</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header id="title">仪表盘</header>
+  <header>
+    <div class="page-title" id="page-title">仪表盘</div>
+    <div class="hdr-actions">
+      <button class="icon-btn" id="hdr-edit" title="编辑">
+        <svg viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </header>
 
   <main>
     <section class="page active" id="page-dashboard">
-      <div class="card">
-        <div class="row">
-          <div>
-            <div class="label">当前出口</div>
-            <div class="big" id="dash-status">未运行</div>
+      <div class="card status-card">
+        <div class="status-top">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M3 12h3l2-5 3 10 3-8 2 3h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span class="status-label">状态</span>
+          <span class="pill" id="dash-status">未运行</span>
+        </div>
+        <div class="status-mid">
+          <div class="exit-flag" id="dash-flag">🌐</div>
+          <div class="exit-wrap">
+            <div class="exit-name" id="dash-node">尚未选择节点</div>
+            <div class="exit-sub" id="dash-node-meta">138 节点 · 1 订阅</div>
           </div>
-          <div class="pill">本版未接管 VPN</div>
+          <button class="play" id="power-btn">
+            <svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>
+          </button>
         </div>
-        <div class="meta" style="margin-top:14px">
-          <div>节点 <b id="dash-nodes">0</b></div>
-          <div>订阅 <b id="dash-subs">0</b></div>
+        <div class="status-foot">
+          <div><div class="k">运行时长</div><div class="v">—</div></div>
+          <div><div class="k">组织</div><div class="v" id="dash-org">builtin</div></div>
         </div>
-        <button class="primary" disabled>连接（下一版接入 VpnService）</button>
-        <div class="hint">这一版只负责订阅与节点管理，系统级 VPN 接管在下一阶段接入。</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 3v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6 18l2-4M12 18l0-6M18 18l-2-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span>网络速度</span>
+        </div>
+        <div class="speed-row">
+          <div class="speed-box">
+            <div class="speed-k"><span class="arrow up">↑</span> 上传</div>
+            <div class="speed-v">0<span>B/s</span></div>
+            <div class="speed-sub">累计 0 B</div>
+          </div>
+          <div class="speed-box">
+            <div class="speed-k"><span class="arrow down">↓</span> 下载</div>
+            <div class="speed-v">0<span>B/s</span></div>
+            <div class="speed-sub">累计 0 B</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M4 20l7-7M3 21l4 0 0-4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4l8 8-3 1-1 3-4-4" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span>出站</span>
+        </div>
+        <div class="out-seg" id="mode-seg">
+          <button data-mode="rule" class="active">
+            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 9h18M9 9v12" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+            <span>规则</span>
+          </button>
+          <button data-mode="global">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 12h18" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            <span>全局</span>
+          </button>
+          <button data-mode="direct">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+            <span>直连</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="card list-card">
+        <div class="nav-row" data-go="profiles">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M7 3h10v18H7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 8h4M10 12h4" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">配置</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" id="quick-add-profile">
+          <span class="nav-label strong">添加配置</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
       </div>
     </section>
 
     <section class="page" id="page-profiles">
-      <div class="card">
-        <div class="row">
-          <div class="sub-title">订阅</div>
-          <button class="ghost" id="add-sub">添加</button>
+      <div class="empty" id="profiles-empty">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 12h6M9 16h4" stroke="currentColor" stroke-width="2" fill="none"/></svg>
         </div>
-        <div class="hint">内置节点随安装包一起下发，离线可用；远端订阅按需更新。</div>
+        <div class="empty-title">暂无配置</div>
+        <div class="empty-sub">添加一个配置文件后即可开始使用</div>
       </div>
       <div id="sub-list"></div>
+      <div class="card list-card" id="profile-add-row">
+        <div class="nav-row" id="add-sub">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+          <span class="nav-label strong">添加配置</span>
+        </div>
+      </div>
     </section>
 
     <section class="page" id="page-tools">
-      <input class="search" id="node-search" placeholder="搜索节点、地址、国家…" />
-      <div class="card" style="padding:6px 14px">
+      <div class="card list-card">
+        <div class="nav-row" data-tool="nodes">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h10M4 12h16M4 17h7" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+          <span class="nav-label">节点</span>
+          <span class="row-value" id="tool-node-count">0</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" data-tool="requests">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 1 14 0" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12V7" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">请求</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" data-tool="resources">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="4" y="14" width="16" height="6" rx="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">资源</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+      </div>
+
+      <div class="group-label">设置</div>
+      <div class="card list-card">
+        <div class="nav-row" data-tool="language">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M4 6h9M8 4v2M6 6c0 5 4 8 7 8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 20l4-10 4 10M14.5 17h5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">语言</span>
+          <span class="row-value">默认</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" data-tool="theme">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9c-4 0-6-2-6-5 0-2 1-3 3-3-2-1-4-1-6-1z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">主题</span>
+          <span class="row-value">深色</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" data-tool="access">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 14l5 5" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">访问控制</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" data-tool="backup">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M4 8a8 8 0 1 1 4 9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">备份与恢复</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" data-tool="advanced">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M14 4l2 4 4 1-3 3 1 5-4-2-4 2 1-5-3-3 4-1z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">进阶配置</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" data-tool="general">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">常规</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+      </div>
+
+      <div class="group-label">其他</div>
+      <div class="card list-card">
+        <div class="nav-row" data-tool="disclaimer">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="nav-label">免责声明</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+        <div class="nav-row" data-tool="about">
+          <svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6M12 7.5v.5" stroke="currentColor" stroke-width="2" fill="none"/></svg>
+          <span class="nav-label">关于</span>
+          <span class="row-value">0.1.13</span>
+          <svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </div>
+      </div>
+    </section>
+
+    <section class="page" id="page-nodes">
+      <div class="back-row" id="nodes-back">
+        <svg class="chev" viewBox="0 0 24 24" style="transform:scaleX(-1)"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span>返回</span>
+      </div>
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" class="search-icon"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2"/></svg>
+        <input class="search" id="node-search" placeholder="搜索节点、地址、国家…" />
+      </div>
+      <div class="filters" id="node-filters">
+        <button data-sort="default" class="active">默认</button>
+        <button data-sort="name">名称</button>
+        <button data-sort="proto">协议</button>
+      </div>
+      <div class="card tight">
         <div id="node-list"></div>
       </div>
     </section>
   </main>
 
   <nav>
-    <button data-page="dashboard" class="active">仪表盘</button>
-    <button data-page="profiles">配置</button>
-    <button data-page="tools">工具</button>
+    <button data-page="dashboard" class="active">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2" fill="currentColor"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2" fill="currentColor"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2" fill="currentColor"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2" fill="currentColor"/></svg>
+      <span>仪表盘</span>
+    </button>
+    <button data-page="profiles">
+      <svg viewBox="0 0 24 24"><path d="M7 3h10v18H7z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 8h4M10 12h4" stroke="currentColor" stroke-width="2"/></svg>
+      <span>配置</span>
+    </button>
+    <button data-page="tools">
+      <svg viewBox="0 0 24 24"><rect x="3" y="8" width="18" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 8V6a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      <span>工具</span>
+    </button>
   </nav>
 
   <div class="modal-mask" id="modal">
@@ -65,6 +230,8 @@
       <div class="hint">支持 Base64 / 明文 / Clash YAML。体积大的订阅建议用精简版链接。</div>
     </div>
   </div>
+
+  <div class="toast" id="toast"></div>
 
   <script src="app.js"></script>
 </body>
