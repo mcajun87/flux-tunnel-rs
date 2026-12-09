@@ -148,6 +148,7 @@ async function init() {
   bindRules();
   bindSettings();
   bindRouteTable();
+  bindExtraRuleSets();
   bindLogs();
   bindModal();
   bindKeyboard();
@@ -457,6 +458,220 @@ async function renderRouteTable() {
   ).join("");
 }
 
+function ruleSetId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function ruleSetRows() {
+  if (!app.state || !app.state.settings) return [];
+  if (!Array.isArray(app.state.settings.rule_sets)) app.state.settings.rule_sets = [];
+  return app.state.settings.rule_sets;
+}
+
+function renderExtraRuleSets() {
+  const box = $("#ruleset-extra");
+  if (!box) return;
+  const rows = ruleSetRows();
+  if (!rows.length) {
+    box.innerHTML = "";
+    return;
+  }
+  const behaviorText = { domain: "域名", ipcidr: "IP 段", classical: "混合" };
+  const policyText = { DIRECT: "直连", PROXY: "代理", REJECT: "拦截" };
+  box.innerHTML = rows
+    .map(
+      (item, index) => `<div class="ruleset-extra-row${item.enabled ? " on" : ""}" data-index="${index}">
+        <div class="ruleset-extra-main">
+          <div class="ruleset-extra-title">${escapeHtml(item.alias || item.id)}</div>
+          <div class="ruleset-extra-meta">${behaviorText[item.behavior] || "域名"} · ${policyText[item.policy] || "代理"}${item.interval_hours ? ` · 每 ${item.interval_hours} 小时更新` : " · 只拉一次"}</div>
+          <div class="ruleset-extra-url mono">${escapeHtml(item.url)}</div>
+        </div>
+        <div class="setting-ctrl"><input type="checkbox" class="checkbox" data-action="toggle"${item.enabled ? " checked" : ""} /></div>
+        <button class="icon-btn" data-action="remove" title="删除规则集">✕</button>
+      </div>`,
+    )
+    .join("");
+}
+
+async function persistRuleSets(message) {
+  const settings = { ...app.state.settings, rule_sets: ruleSetRows() };
+  try {
+    const result = await invoke("update_settings", { settings });
+    app.state.settings = settings;
+    if (result && result.restart_required) {
+      $("#restart-banner").classList.remove("hidden");
+    }
+    toast(message, "info");
+  } catch (error) {
+    toast(String(error), "error");
+    await refreshState().catch(() => {});
+  }
+  renderExtraRuleSets();
+}
+
+function openAddRuleSet() {
+  openModal({
+    title: "添加规则集",
+    body: `
+      <div class="field">
+        <label>别名</label>
+        <input class="input" id="rs-alias" placeholder="例如：自定义分流" />
+      </div>
+      <div class="field">
+        <label>规则地址</label>
+        <input class="input" id="rs-url" placeholder="https://…/rules.txt" />
+        <div class="field-note">mihomo 会自己下载并缓存到数据目录 rulesets/ 下，地址必须是 http(s)。</div>
+      </div>
+      <div class="field">
+        <label>类型</label>
+        <select class="select" id="rs-behavior">
+          <option value="domain">域名（domain）</option>
+          <option value="ipcidr">IP 段（ipcidr）</option>
+          <option value="classical">混合（classical）</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>出站</label>
+        <select class="select" id="rs-policy">
+          <option value="PROXY">代理</option>
+          <option value="DIRECT">直连</option>
+          <option value="REJECT">拦截</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>更新间隔（小时，0 表示只拉一次）</label>
+        <input class="input" id="rs-interval" type="number" min="0" value="24" />
+      </div>`,
+    footer: `<button class="btn ghost" data-close>取消</button><button class="btn primary" id="rs-add-confirm">添加</button>`,
+    onMount: (root) => {
+      $("#rs-add-confirm", root).addEventListener("click", async () => {
+        const url = $("#rs-url", root).value.trim();
+        if (!/^https?:\/\//.test(url)) {
+          toast("请输入有效的 http(s) 规则地址", "warn");
+          return;
+        }
+        const alias = $("#rs-alias", root).value.trim() || `规则集 ${ruleSetRows().length + 1}`;
+        ruleSetRows().push({
+          id: ruleSetId(),
+          alias,
+          url,
+          behavior: $("#rs-behavior", root).value,
+          policy: $("#rs-policy", root).value,
+          interval_hours: Number($("#rs-interval", root).value) || 0,
+          enabled: true,
+        });
+        closeModal();
+        await persistRuleSets(`已添加规则集「${alias}」，重启引擎后生效`);
+      });
+    },
+  });
+}
+
+function openImportRuleSets() {
+  openModal({
+    title: "一键导入规则集",
+    body: `
+      <div class="field">
+        <label>规则集清单</label>
+        <textarea class="textarea" id="rs-import-text" spellcheck="false" placeholder='[
+  {"alias":"大陆域名直连","url":"https://…/direct.txt","behavior":"domain","policy":"DIRECT","interval_hours":24},
+  {"alias":"广告域名拦截","url":"https://…/reject.txt","behavior":"domain","policy":"REJECT","interval_hours":24}
+]'></textarea>
+        <div class="field-note">粘贴 JSON 数组，或选择本地 .json 文件。支持的字段：alias、url、behavior（domain/ipcidr/classical）、policy（PROXY/DIRECT/REJECT）、interval_hours。</div>
+      </div>
+      <div class="field">
+        <label>从文件读取</label>
+        <input class="input" id="rs-import-file" type="file" accept=".json,.txt,application/json,text/plain" />
+      </div>`,
+    footer: `<button class="btn ghost" data-close>取消</button><button class="btn primary" id="rs-import-confirm">导入</button>`,
+    onMount: (root) => {
+      $("#rs-import-file", root).addEventListener("change", async (event) => {
+        const file = event.target.files && event.target.files[0];
+        if (!file) return;
+        $("#rs-import-text", root).value = await file.text();
+      });
+      $("#rs-import-confirm", root).addEventListener("click", async () => {
+        const text = $("#rs-import-text", root).value.trim();
+        if (!text) {
+          toast("请粘贴规则集 JSON 或选择文件", "warn");
+          return;
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(text);
+        } catch (error) {
+          toast(`JSON 解析失败：${error.message}`, "error");
+          return;
+        }
+        const list = Array.isArray(parsed)
+          ? parsed
+          : parsed.rule_sets || parsed.rules || parsed.items || [];
+        if (!Array.isArray(list) || !list.length) {
+          toast("没有读到规则集条目", "warn");
+          return;
+        }
+        const added = [];
+        for (const item of list) {
+          const url = String(item.url || "").trim();
+          if (!/^https?:\/\//.test(url)) continue;
+          ruleSetRows().push({
+            id: ruleSetId(),
+            alias: String(item.alias || item.name || `规则集 ${ruleSetRows().length + 1}`),
+            url,
+            behavior: ["domain", "ipcidr", "classical"].includes(item.behavior)
+              ? item.behavior
+              : "domain",
+            policy: ["PROXY", "DIRECT", "REJECT"].includes(item.policy)
+              ? item.policy
+              : "PROXY",
+            interval_hours: Number(item.interval_hours) || 0,
+            enabled: true,
+          });
+          added.push(aliasName(item));
+        }
+        if (!added.length) {
+          toast("清单里没有可用的 http(s) 规则地址", "warn");
+          return;
+        }
+        closeModal();
+        await persistRuleSets(`已导入 ${added.length} 个规则集，重启引擎后生效`);
+      });
+    },
+  });
+}
+
+function aliasName(item) {
+  return String(item.alias || item.name || "规则集");
+}
+
+function bindExtraRuleSets() {
+  const box = $("#ruleset-extra");
+  if (!box) return;
+  box.addEventListener("change", async (event) => {
+    const toggle = event.target.closest("[data-action='toggle']");
+    if (!toggle) return;
+    const row = toggle.closest(".ruleset-extra-row");
+    const item = ruleSetRows()[Number(row.dataset.index)];
+    if (!item) return;
+    item.enabled = toggle.checked;
+    row.classList.toggle("on", item.enabled);
+    await persistRuleSets(`规则集已${item.enabled ? "启用" : "停用"}，重启引擎后生效`);
+  });
+  box.addEventListener("click", async (event) => {
+    const remove = event.target.closest("[data-action='remove']");
+    if (!remove) return;
+    const row = remove.closest(".ruleset-extra-row");
+    const index = Number(row.dataset.index);
+    const item = ruleSetRows()[index];
+    if (!item) return;
+    ruleSetRows().splice(index, 1);
+    renderExtraRuleSets();
+    await persistRuleSets(`已删除规则集「${item.alias || item.id}」，重启引擎后生效`);
+  });
+  $("#ruleset-add").addEventListener("click", openAddRuleSet);
+  $("#ruleset-import").addEventListener("click", openImportRuleSets);
+}
+
 function bindRouteTable() {
   // Delegated on document: the settings page and the switches are both rebuilt,
   // so per-element binding would go stale after a save. 三档互斥，点哪行就切到
@@ -475,6 +690,7 @@ function bindRouteTable() {
     }
     // 重绘一次，把被点掉的勾选状态摆回来。
     renderRouteTable();
+  renderExtraRuleSets();
   });
   document.addEventListener("change", (event) => {
     const target = event.target;

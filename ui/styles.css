@@ -2934,3 +2934,48 @@ body[data-theme="dark"] .node-row .node-speed.fast {
   text-align: right;
   word-break: break-all;
 }
+
+/* 规则集卡里的自定义规则集列表（添加 / 一键导入之后追加在开关组下面） */
+.ruleset-extra {
+  display: flex;
+  flex-direction: column;
+}
+
+.ruleset-extra-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 2px;
+  border-top: 1px dashed var(--line, rgba(148, 163, 184, 0.26));
+}
+
+.ruleset-extra-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ruleset-extra-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ruleset-extra-meta {
+  font-size: 12px;
+  color: var(--muted-2);
+}
+
+.ruleset-extra-url {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ruleset-extra-row.on .ruleset-extra-title {
+  color: var(--accent);
+}
