@@ -290,7 +290,7 @@ pub fn build_engine_config(
 
     let has_proxy = group_proxies.len() > 1;
     let proxy_target = if has_proxy { PROXY_GROUP } else { "DIRECT" };
-    let (providers, _) = rule_provider_section(opts, proxy_target);
+    let (providers, _, _) = rule_provider_section(opts, proxy_target);
     if !providers.is_empty() {
         config.insert("rule-providers".to_string(), Value::Object(providers));
     }
@@ -458,12 +458,17 @@ const ADS_PROVIDER_INTERVAL_SECS: u64 = 86400;
 
 /// `rule-providers` section plus the matching `RULE-SET` rules. Remote sets are
 /// downloaded by mihomo itself into `rulesets/` next to the runtime config.
+///
+/// Returns `(providers, rules_in_user_order, ipcidr_rules)`. The third list is
+/// the ipcidr subset in the same order, so `IPIfNonMatch` can push those
+/// `RULE-SET` lines behind the domain ones the way Xray does in its second pass.
 fn rule_provider_section(
     opts: &EngineOptions,
     proxy_target: &str,
-) -> (Map<String, Value>, Vec<String>) {
+) -> (Map<String, Value>, Vec<String>, Vec<String>) {
     let mut providers = Map::new();
     let mut rules = Vec::new();
+    let mut ip_rules = Vec::new();
     for (key, set) in active_rule_sets(opts) {
         let behavior = rule_set_behavior(&set.behavior);
         let mut entry = Map::new();
@@ -480,11 +485,15 @@ fn rule_provider_section(
         providers.insert(key.clone(), Value::Object(entry));
         let policy = rule_set_policy(&set.policy, proxy_target);
         let no_resolve = opts.rule_resolve == "asis" && behavior == "ipcidr";
-        if no_resolve {
-            rules.push(format!("RULE-SET,{key},{policy},no-resolve"));
+        let line = if no_resolve {
+            format!("RULE-SET,{key},{policy},no-resolve")
         } else {
-            rules.push(format!("RULE-SET,{key},{policy}"));
+            format!("RULE-SET,{key},{policy}")
+        };
+        if behavior == "ipcidr" {
+            ip_rules.push(line.clone());
         }
+        rules.push(line);
     }
     if opts.block_ads && !providers.contains_key(ADS_PROVIDER_KEY) {
         let mut entry = Map::new();
@@ -499,7 +508,7 @@ fn rule_provider_section(
         providers.insert(ADS_PROVIDER_KEY.to_string(), Value::Object(entry));
         rules.push(format!("RULE-SET,{ADS_PROVIDER_KEY},REJECT"));
     }
-    (providers, rules)
+    (providers, rules, ip_rules)
 }
 
 /// Build the rule list for one of the v2rayN routing presets.
@@ -517,22 +526,43 @@ fn rule_provider_section(
 /// * `AsIs` / `IPOnDemand`：保持用户顺序，IP 规则在该出现的位置解析。
 /// * `IPIfNonMatch`：域名规则先跑完，IP 规则统一挪到后面，只有域名规则全不
 ///   命中时才会去解析——和 Xray 的 `IPIfNonMatch` 是同一套语义。
-fn push_layered_rules(rules: &mut Vec<String>, opts: &EngineOptions, no_resolve: bool) {
+fn push_layered_rules(
+    rules: &mut Vec<String>,
+    opts: &EngineOptions,
+    no_resolve: bool,
+    set_rules: Vec<String>,
+    set_ip_rules: Vec<String>,
+) {
     let layered = opts.rule_resolve == "ipifnonmatch";
     let mut domain = Vec::new();
     let mut ip = Vec::new();
     push_rule_rows(&mut domain, &mut ip, &opts.rule_rows, no_resolve, layered);
     rules.extend(domain);
-    // 旧文本规则无法安全分类，保持原位置，排在域名规则之后、IP 规则之前。
+    // 旧文本规则无法安全分类，保持原位置。
     push_custom_rules(rules, &opts.custom_rules);
-    rules.extend(ip);
+    if layered {
+        // 域名规则先跑完：域名类规则集 + 探针例外也留在这层，IP 类集合与 IP 行一起挪后。
+        let set_domain: Vec<String> = set_rules
+            .iter()
+            .filter(|line| !set_ip_rules.contains(line))
+            .cloned()
+            .collect();
+        rules.extend(set_domain);
+        rules.extend(probe_rules());
+        rules.extend(ip);
+        rules.extend(set_ip_rules);
+    } else {
+        rules.extend(ip);
+        rules.extend(set_rules);
+        rules.extend(probe_rules());
+    }
 }
 
 fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
     let mut rules = local_rules();
     let proxy_target = if has_proxy { PROXY_GROUP } else { "DIRECT" };
     let no_resolve = opts.rule_resolve == "asis";
-    let (_, set_rules) = rule_provider_section(opts, proxy_target);
+    let (_, set_rules, set_ip_rules) = rule_provider_section(opts, proxy_target);
     match opts.route_profile.as_str() {
         "global" => {
             // v2rayN's 全局 preset sends everything through the proxy, so the
@@ -542,15 +572,11 @@ fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
             return rules;
         }
         "blacklist" => {
-            push_layered_rules(&mut rules, opts, no_resolve);
-            rules.extend(set_rules);
-            rules.extend(probe_rules());
+            push_layered_rules(&mut rules, opts, no_resolve, set_rules, set_ip_rules);
             rules.push(format!("MATCH,{proxy_target}"));
         }
         _ => {
-            push_layered_rules(&mut rules, opts, no_resolve);
-            rules.extend(set_rules);
-            rules.extend(probe_rules());
+            push_layered_rules(&mut rules, opts, no_resolve, set_rules, set_ip_rules);
             rules.push("GEOIP,CN,DIRECT".to_string());
             rules.push(format!("MATCH,{proxy_target}"));
         }
@@ -655,6 +681,35 @@ mod tests {
         };
         let rules = generate_rules(&opts, true);
         assert!(rules.contains(&"IP-CIDR,10.9.0.0/16,DIRECT,no-resolve".to_string()));
+    }
+
+    #[test]
+    fn ip_if_non_match_layers_ipcidr_rule_sets_behind_domain_sets() {
+        let set = |id: &str, behavior: &str| RuleSet {
+            id: id.to_string(),
+            alias: id.to_string(),
+            url: format!("https://example.com/{id}.txt"),
+            behavior: behavior.to_string(),
+            policy: "DIRECT".to_string(),
+            interval_hours: 0,
+            enabled: true,
+        };
+        let sets = vec![set("ipfirst", "ipcidr"), set("domlast", "domain")];
+        let opts = |resolve: &str| EngineOptions {
+            route_profile: "bypass".to_string(),
+            rule_resolve: resolve.to_string(),
+            rule_sets: sets.clone(),
+            ..EngineOptions::default()
+        };
+        let rules = generate_rules(&opts("ipifnonmatch"), true);
+        let dom = rules.iter().position(|r| r.contains("domlast")).unwrap();
+        let ip = rules.iter().position(|r| r.contains("ipfirst")).unwrap();
+        assert!(dom < ip, "域名集合必须排在 ipcidr 集合之前：{rules:?}");
+
+        let rules = generate_rules(&opts("ipondemand"), true);
+        let ip = rules.iter().position(|r| r.contains("ipfirst")).unwrap();
+        let dom = rules.iter().position(|r| r.contains("domlast")).unwrap();
+        assert!(ip < dom, "IPOnDemand 必须保持导入顺序：{rules:?}");
     }
 
     #[test]

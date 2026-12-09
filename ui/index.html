@@ -470,7 +470,7 @@
                 <div class="setting-row">
                   <div class="setting-text">
                     <div class="setting-title">IP 规则解析策略</div>
-                    <div class="setting-desc">照 v2rayN 的域名解析策略（写进内核就是 Xray 的 routing.domainStrategy）：AsIs 不解析域名，IP 规则一律带 no-resolve；IPOnDemand 保持规则原顺序，遇到 IP 规则就解析；IPIfNonMatch 域名规则全不命中才解析，实现上会把 IP 类规则排到域名规则之后</div>
+                    <div class="setting-desc">照 v2rayN 的域名解析策略（写进内核就是 Xray 的 routing.domainStrategy）：AsIs 不解析域名，IP 规则一律带 no-resolve；IPOnDemand 保持规则原顺序，遇到 IP 规则就解析；IPIfNonMatch 域名规则全不命中才解析，实现上会把 IP 类规则与 ipcidr 规则集都排到域名类规则集之后（保持你导入的相对顺序不变）</div>
                   </div>
                   <div class="setting-ctrl">
                     <select class="select" id="set-rule-resolve">
