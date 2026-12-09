@@ -171,7 +171,7 @@ fun Dashboard(running: Boolean, onToggle: () -> Unit) {
       }
     }
   }
-  Spacer(Modifier.weight(1f))
+  Spacer(Modifier.height(16.dp))
 }
 
 @Composable
@@ -270,7 +270,7 @@ fun Tools() {
   Spacer(Modifier.height(12.dp))
   Text("其他", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
   RowsCard(listOf("免责声明" to "", "关于" to "0.1.13"))
-  Spacer(Modifier.weight(1f))
+  Spacer(Modifier.height(16.dp))
 }
 
 @Composable
