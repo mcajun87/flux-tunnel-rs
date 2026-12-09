@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FluxTunnel</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header id="title">仪表盘</header>
+
+  <main>
+    <section class="page active" id="page-dashboard">
+      <div class="card">
+        <div class="row">
+          <div>
+            <div class="label">当前出口</div>
+            <div class="big" id="dash-status">未运行</div>
+          </div>
+          <div class="pill">本版未接管 VPN</div>
+        </div>
+        <div class="meta" style="margin-top:14px">
+          <div>节点 <b id="dash-nodes">0</b></div>
+          <div>订阅 <b id="dash-subs">0</b></div>
+        </div>
+        <button class="primary" disabled>连接（下一版接入 VpnService）</button>
+        <div class="hint">这一版只负责订阅与节点管理，系统级 VPN 接管在下一阶段接入。</div>
+      </div>
+    </section>
+
+    <section class="page" id="page-profiles">
+      <div class="card">
+        <div class="row">
+          <div class="sub-title">订阅</div>
+          <button class="ghost" id="add-sub">添加</button>
+        </div>
+        <div class="hint">内置节点随安装包一起下发，离线可用；远端订阅按需更新。</div>
+      </div>
+      <div id="sub-list"></div>
+    </section>
+
+    <section class="page" id="page-tools">
+      <input class="search" id="node-search" placeholder="搜索节点、地址、国家…" />
+      <div class="card" style="padding:6px 14px">
+        <div id="node-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <nav>
+    <button data-page="dashboard" class="active">仪表盘</button>
+    <button data-page="profiles">配置</button>
+    <button data-page="tools">工具</button>
+  </nav>
+
+  <div class="modal-mask" id="modal">
+    <div class="modal">
+      <h3>添加订阅</h3>
+      <input id="sub-name" placeholder="订阅名称，例如 我的聚合节点" />
+      <input id="sub-url" placeholder="https://…/sub.txt" />
+      <div class="actions">
+        <button class="ghost" id="modal-cancel">取消</button>
+        <button class="primary" id="modal-confirm">添加并更新</button>
+      </div>
+      <div class="hint">支持 Base64 / 明文 / Clash YAML。体积大的订阅建议用精简版链接。</div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
