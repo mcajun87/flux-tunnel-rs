@@ -1013,7 +1013,8 @@ async function renderInfoCards() {
   $("#si-updated").textContent = state.last_update_check
     ? new Date(state.last_update_check * 1000).toLocaleString()
     : "从未检查";
-  $("#si-version").textContent = `v${state.version}`;
+  const siVersion = $("#si-version");
+  if (siVersion) siVersion.textContent = `v${state.version}`;
 }
 
 setInterval(() => {
