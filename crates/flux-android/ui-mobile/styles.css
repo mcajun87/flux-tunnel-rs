@@ -1,13 +1,29 @@
 :root {
-  --bg: #0b0d10;
-  --bg-2: #10141a;
-  --card: #151a21;
-  --card-2: #1b212a;
-  --line: #232a34;
-  --text: #e9edf3;
-  --muted: #838d9c;
-  --accent: #4c8dff;
-  --accent-dim: #22365c;
+  /* Material 3 Expressive — 深色 tonal 色板 */
+  --bg: #0e1013;            /* surface */
+  --bg-2: #14161b;          /* surface-container-lowest */
+  --card: #191c22;          /* surface-container */
+  --card-2: #23262e;        /* surface-container-high */
+  --line: #30343d;          /* outline-variant */
+  --text: #e7e9ee;          /* on-surface */
+  --muted: #8b919e;         /* on-surface-variant */
+  --accent: #a8c7ff;        /* primary */
+  --accent-dim: #263a5e;    /* primary-container */
+  --on-accent: #0a2236;
+  --ok: #7bd7a8;
+
+  /* Expressive 形状体系 */
+  --r-xl: 32px;             /* 主卡片 / sheet */
+  --r-lg: 24px;             /* 次卡片 */
+  --r-md: 16px;             /* 行内块 */
+  --r-sm: 12px;             /* chip / 小控件 */
+  --r-full: 999px;
+
+  /* Expressive 运动 */
+  --ease-spring: cubic-bezier(.2, .9, .25, 1.35);
+  --ease-standard: cubic-bezier(.2, 0, 0, 1);
+  --dur-1: 180ms;
+  --dur-2: 320ms;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -43,9 +59,10 @@ main { flex: 1; overflow-y: auto; padding: 6px 14px 96px; }
 .card {
   background: var(--card);
   border: 1px solid var(--line);
-  border-radius: 20px;
-  padding: 16px;
+  border-radius: var(--r-xl);
+  padding: 18px;
   margin-bottom: 12px;
+  transition: background var(--dur-1) var(--ease-standard);
 }
 .card.tight { padding: 4px 14px; }
 .card.list-card { padding: 2px 16px; }
@@ -78,7 +95,7 @@ main { flex: 1; overflow-y: auto; padding: 6px 14px 96px; }
   display: flex; align-items: center; justify-content: center;
 }
 .play svg { width: 22px; height: 22px; }
-.play.on { background: var(--accent); color: #fff; }
+.play.on { background: var(--accent); color: var(--on-accent); }
 
 .status-foot { display: flex; gap: 40px; }
 .status-foot .k { font-size: 12px; color: var(--muted); }
@@ -180,8 +197,8 @@ main { flex: 1; overflow-y: auto; padding: 6px 14px 96px; }
 .item-lat { font-size: 11px; color: var(--muted); min-width: 38px; text-align: right; }
 
 .primary {
-  padding: 13px; border-radius: 14px; border: none;
-  background: var(--accent); color: #fff; font-size: 14px; font-weight: 600;
+  padding: 15px; border-radius: var(--r-md); border: none;
+  background: var(--accent); color: var(--on-accent); font-size: 14px; font-weight: 600;
 }
 .primary[disabled] { background: #2a3341; color: var(--muted); }
 .ghost {
@@ -237,15 +254,17 @@ nav button.active svg { color: #cfe0ff; }
 /* ---- Material 3 Expressive 补充：浅色主题与设置页 ---- */
 
 body.light {
-  --bg: #f7f9fc;
-  --bg-2: #eff3f8;
-  --card: #ffffff;
-  --card-2: #eef1f6;
-  --line: #dde3ec;
-  --text: #12161c;
-  --muted: #626c7a;
-  --accent: #3b6ef5;
-  --accent-dim: #dce6ff;
+  /* Material 3 Expressive — 浅色 tonal 色板 */
+  --bg: #faf8fd;
+  --bg-2: #f1eef7;
+  --card: #fdfbff;
+  --card-2: #ece8f3;
+  --line: #dcd7e3;
+  --text: #1a1b20;
+  --muted: #5c5f6a;
+  --accent: #3559b8;
+  --accent-dim: #dfe3f7;
+  --on-accent: #ffffff;
 }
 body.light .icon-btn { background: #fff; color: #12161c; }
 body.light nav { background: rgba(250,252,255,.94); }
