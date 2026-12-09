@@ -447,7 +447,7 @@ async function renderRouteTable() {
     counts.error = true;
   }
   box.innerHTML = ROUTE_PRESETS.map(
-    (row) => `<div class="setting-row route-switch" data-profile="${row.profile}">
+    (row) => `<div class="setting-row route-switch${row.profile === current ? " on" : ""}" data-profile="${row.profile}">
         <div class="setting-text">
           <div class="setting-title">${row.alias}</div>
           <div class="setting-desc">${ROUTE_DESCS[row.profile]} · ${counts[row.profile] ?? "--"} 条规则</div>
