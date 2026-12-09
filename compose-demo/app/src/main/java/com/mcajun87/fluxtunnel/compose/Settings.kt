@@ -1,7 +1,6 @@
 ﻿package com.mcajun87.fluxtunnel.compose
 
 import android.content.Context
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -19,17 +18,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** 鍏ㄩ儴璁剧疆鐨勭湡瀹炲瓨鍌紙SharedPreferences锛屽鐢ㄤ笖鏃犱緷璧栵級 */
+/** 全部设置的真实存储（SharedPreferences，够用且无依赖） */
 class SettingsRepo(ctx: Context) {
   private val sp = ctx.getSharedPreferences("flux.settings", Context.MODE_PRIVATE)
 
-  var themeMode by mutableStateOf(sp.getString("theme", "璺熼殢绯荤粺") ?: "璺熼殢绯荤粺")
+  var themeMode by mutableStateOf(sp.getString("theme", "跟随系统") ?: "跟随系统")
     private set
   var monet by mutableStateOf(sp.getBoolean("monet", false))
     private set
   var vpnDns by mutableStateOf(sp.getString("vpnDns", "1.1.1.1") ?: "1.1.1.1")
     private set
-  var bypassLan by mutableStateOf(sp.getString("bypassLan", "缁曡繃") ?: "缁曡繃")
+  var bypassLan by mutableStateOf(sp.getString("bypassLan", "绕过") ?: "绕过")
     private set
   var mtu by mutableStateOf(sp.getString("mtu", "1500") ?: "1500")
     private set
@@ -48,7 +47,7 @@ class SettingsRepo(ctx: Context) {
   var routeOnly by mutableStateOf(sp.getBoolean("routeOnly", false))
     private set
 
-  fun setTheme(v: String) { themeMode = v; sp.edit().putString("theme", v).apply() }
+  fun updateTheme(v: String) { themeMode = v; sp.edit().putString("theme", v).apply() }
   fun updateMonet(v: Boolean) { monet = v; sp.edit().putBoolean("monet", v).apply() }
   fun updateVpnDns(v: String) { vpnDns = v; sp.edit().putString("vpnDns", v).apply() }
   fun updateBypassLan(v: String) { bypassLan = v; sp.edit().putString("bypassLan", v).apply() }
@@ -62,47 +61,78 @@ class SettingsRepo(ctx: Context) {
   fun updateRouteOnly(v: Boolean) { routeOnly = v; sp.edit().putBoolean("routeOnly", v).apply() }
 }
 
-/** 涓夋。涓嬫媺锛氱偣寮€ bottom sheet 閫変竴涓?*/
+/** 下拉：点开 bottom sheet 选一个 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <T> SelectSheet(
-  title: String,
-  options: List<T>,
-  current: T,
-  label: (T) -> String,
-  onPick: (T) -> Unit
+private fun SelectSheet(
+  label: String,
+  options: List<String>,
+  current: String,
+  onPick: (String) -> Unit
 ) {
   var open by remember { mutableStateOf(false) }
   val sheetState = rememberModalBottomSheetState()
   val scope = rememberCoroutineScope()
+  Row(
+    Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically
+  ) {
+    RowTitle(label)
+    Text(current, color = MaterialTheme.colorScheme.primary)
+  }
   if (open) {
     ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheetState) {
-      Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(20.dp, 4.dp))
-      options.forEach { opt ->
-        ListItem(
-          headlineContent = { Text(label(opt)) },
-          trailingContent = {
-            if (opt == current) RadioButton(selected = true, onClick = null) else Spacer(Modifier.size(24.dp))
-          },
-          modifier = Modifier.clickable {
-            onPick(opt)
-            scope.launch { sheetState.hide() }.invokeOnCompletion { open = false }
+      Column(Modifier.padding(bottom = 24.dp)) {
+        Text(label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 24.dp, bottom = 8.dp))
+        options.forEach { opt ->
+          Row(
+            Modifier.fillMaxWidth().clickable {
+              onPick(opt)
+              scope.launch { sheetState.hide() }.invokeOnCompletion { open = false }
+            }.padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(opt, modifier = Modifier.weight(1f))
+            if (opt == current) Text("✓", color = MaterialTheme.colorScheme.primary)
           }
-        )
+        }
       }
-      Spacer(Modifier.height(24.dp))
     }
   }
-  TextButton(onClick = { open = true }) { Text(label(current)) }
+}
+
+/** 文本输入：弹窗改值 */
+@Composable
+private fun TextRow(label: String, value: String, hint: String? = null, numeric: Boolean = false, onChange: (String) -> Unit) {
+  var open by remember { mutableStateOf(false) }
+  var draft by remember { mutableStateOf(value) }
+  Row(Modifier.fillMaxWidth().clickable { draft = value; open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    RowTitle(label, hint)
+    Text(value, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+  }
+  if (open) {
+    AlertDialog(
+      onDismissRequest = { open = false },
+      title = { Text(label) },
+      text = {
+        OutlinedTextField(
+          value = draft,
+          onValueChange = { draft = it },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Uri)
+        )
+      },
+      confirmButton = { TextButton(onClick = { onChange(draft.trim()); open = false }) { Text("确定") } },
+      dismissButton = { TextButton(onClick = { open = false }) { Text("取消") } }
+    )
+  }
 }
 
 @Composable
-private fun SettingGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-  Column(Modifier.padding(top = 18.dp)) {
-    Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
-    Card(shape = RoundedCornerShape(32.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
-      Column(Modifier.padding(vertical = 4.dp), content = content)
-    }
+private fun SwitchRow(label: String, desc: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
+  Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    RowTitle(label, desc)
+    Switch(checked = checked, onCheckedChange = onChange)
   }
 }
 
@@ -115,82 +145,73 @@ private fun androidx.compose.foundation.layout.RowScope.RowTitle(title: String, 
 }
 
 @Composable
-fun SwitchRow(title: String, desc: String? = null, checked: Boolean, onChange: (Boolean) -> Unit) {
-  Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-    RowTitle(title, desc)
-    Switch(checked = checked, onCheckedChange = onChange)
-  }
-}
-
-@Composable
-fun TextRow(title: String, value: String, desc: String? = null, numeric: Boolean = false, onSave: (String) -> Unit) {
-  var editing by remember { mutableStateOf(false) }
-  var draft by remember { mutableStateOf(value) }
-  Row(Modifier.fillMaxWidth().clickable { draft = value; editing = true }.padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-    RowTitle(title, desc)
-    Text(value, color = MaterialTheme.colorScheme.primary)
-  }
-  if (editing) {
-    AlertDialog(
-      onDismissRequest = { editing = false },
-      title = { Text(title) },
-      text = {
-        OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true,
-          keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text))
-      },
-      confirmButton = { TextButton(onClick = { if (draft.isNotBlank()) onSave(draft.trim()); editing = false }) { Text("淇濆瓨") } },
-      dismissButton = { TextButton(onClick = { editing = false }) { Text("鍙栨秷") } }
+private fun SettingGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+  Column(Modifier.fillMaxWidth()) {
+    Text(
+      title,
+      style = MaterialTheme.typography.labelLarge,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp)
     )
+    Card(
+      shape = RoundedCornerShape(32.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column(Modifier.padding(horizontal = 18.dp, vertical = 6.dp), content = content)
+    }
   }
 }
 
 @Composable
 fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
-  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
-      IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "杩斿洖") }
+  Column(
+    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+      IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "返回") }
       Column(Modifier.weight(1f)) {
-        Text("璁剧疆", style = MaterialTheme.typography.headlineSmall)
-        Text("鏀瑰姩鍗虫椂淇濆瓨", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("设置", style = MaterialTheme.typography.headlineSmall)
+        Text("改动即时保存", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
       }
     }
 
-    SettingGroup("澶栬") {
-      Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        RowTitle("涓婚妯″紡", "Material 3 Expressive锛屾繁娴呬袱濂?)
-        SelectSheet("涓婚妯″紡", listOf("璺熼殢绯荤粺", "娣辫壊", "娴呰壊"), repo.themeMode, { it }) { repo.setTheme(it) }
+    SettingGroup("外观") {
+      Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RowTitle("主题模式", "跟随系统 / 深色 / 浅色")
+        SelectSheet("主题模式", listOf("跟随系统", "深色", "浅色"), repo.themeMode) { repo.updateTheme(it) }
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SwitchRow("鑾鍙栬壊锛堝姩鎬佸彇鑹诧級", "浠庣郴缁熷绾稿彇涓昏壊锛孉ndroid 12+ 鐢熸晥", repo.monet) { repo.updateMonet(it) }
+      SwitchRow("莫奈取色", "从系统壁纸取主色，Android 12+ 生效", repo.monet) { repo.updateMonet(it) }
     }
 
     SettingGroup("VPN") {
-      TextRow("VPN DNS", repo.vpnDns, "浠呮敮鎸?IPv4 / IPv6 鍦板潃") { repo.updateVpnDns(it) }
+      TextRow("VPN DNS", repo.vpnDns, "支持 IPv4 / IPv6 地址") { repo.updateVpnDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        RowTitle("VPN 鏄惁缁曡繃灞€鍩熺綉")
-        SelectSheet("缁曡繃灞€鍩熺綉", listOf("缁曡繃", "涓嶇粫杩?), repo.bypassLan, { it }) { repo.updateBypassLan(it) }
+      Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RowTitle("绕过局域网")
+        SelectSheet("绕过局域网", listOf("绕过", "不绕过"), repo.bypassLan) { repo.updateBypassLan(it) }
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      TextRow("VPN MTU", repo.mtu, "榛樿 1500", numeric = true) { repo.updateMtu(it) }
+      TextRow("VPN MTU", repo.mtu, "默认 1500", numeric = true) { repo.updateMtu(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SwitchRow("鍚敤 IPv6", "涓?VPN 鎺ュ彛娣诲姞 IPv6 鍦板潃鍜岃矾鐢?, repo.ipv6) { repo.updateIpv6(it) }
+      SwitchRow("启用 IPv6", "为 VPN 接口添加 IPv6 地址与路由", repo.ipv6) { repo.updateIpv6(it) }
     }
 
-    SettingGroup("DNS 涓庤矾鐢?) {
-      SwitchRow("鍚敤鏈湴 DNS", "鐢卞唴鏍稿鐞嗭紝缁曡繃灞€鍩熺綉涓庡ぇ闄嗗湴鍧€鏃跺缓璁紑鍚?, repo.localDns) { repo.updateLocalDns(it) }
+    SettingGroup("DNS 与路由") {
+      SwitchRow("本地 DNS 监听", "开启后由内核本地解析 DNS", repo.localDns) { repo.updateLocalDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      TextRow("杩滅▼ DNS", repo.remoteDns) { repo.updateRemoteDns(it) }
+      TextRow("远程 DNS", repo.remoteDns, "代理侧 DNS（DoH/DoT 或 IP") { repo.updateRemoteDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      TextRow("鐩磋繛 DNS", repo.directDns, "鍥藉唴瑙ｆ瀽鐢?) { repo.updateDirectDns(it) }
+      TextRow("直连 DNS", repo.directDns, "未走代理的流量用这个 DNS") { repo.updateDirectDns(it) }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      SwitchRow("Sniffing 域名嗅探", "从 TLS SNI 还原目标域名", repo.sniffing) { repo.updateSniffing(it) }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      SwitchRow("routeOnly", "仅按路由规则改写目标，不改 hosts", repo.routeOnly) { repo.updateRouteOnly(it) }
     }
 
-    SettingGroup("浠ｇ悊涓庢祴閫?) {
-      TextRow("鏈湴鐩戝惉绔彛", repo.localPort, numeric = true) { repo.updateLocalPort(it) }
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SwitchRow("Sniffing 娴侀噺鍡呮帰", "鎶婂煙鍚嶈繕鍘熺粰璺敱瑙勫垯", repo.sniffing) { repo.updateSniffing(it) }
-      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      SwitchRow("routeOnly", "鍙寜鍩熷悕璺敱锛屼笉瑙ｆ瀽鐩爣 IP", repo.routeOnly) { repo.updateRouteOnly(it) }
+    SettingGroup("代理与测速") {
+      TextRow("本地监听端口", repo.localPort, "默认 10808", numeric = true) { repo.updateLocalPort(it) }
     }
 
     Spacer(Modifier.height(24.dp))
