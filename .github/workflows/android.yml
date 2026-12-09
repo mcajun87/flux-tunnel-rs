@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   android:
@@ -25,151 +25,53 @@ jobs:
         run: |
           set -euo pipefail
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1 | tr -d '\r')
-          if [ -z "$version" ]; then
-            echo "::error::version not found in Cargo.toml"
-            exit 1
-          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "version: $version"
 
-      - name: Fetch upstream FlClash APKs
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          api="https://api.github.com/repos/chen08209/FlClash/releases/latest"
-          curl -fsSL --retry 3 --retry-delay 3 \
-            -H "User-Agent: flux-tunnel" \
-            -H "Authorization: Bearer ${GH_TOKEN}" \
-            -H "Accept: application/vnd.github+json" \
-            "$api" -o release.json
-          upstream=$(jq -r '.tag_name // empty' release.json)
-          if [ -z "$upstream" ]; then
-            echo "::error::no tag_name in FlClash release metadata"
-            exit 1
-          fi
-          echo "upstream: $upstream"
-          echo "$upstream" > FLCLASH_VERSION.txt
-          mkdir -p upstream
-          for abi in arm64 armv7; do
-            url=$(jq -r --arg abi "$abi" \
-              '.assets[] | select(.name | test("android-" + $abi + "\\.apk$")) | .browser_download_url' \
-              release.json | head -n1)
-            if [ -z "$url" ] || [ "$url" = "null" ]; then
-              echo "::error::FlClash ${upstream} has no android-${abi}.apk asset"
-              exit 1
-            fi
-            curl -fL --retry 3 --retry-delay 2 -o "upstream/${abi}.apk" "$url"
-          done
-          ls -lh upstream
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
 
-      - name: Prepare repack tools
-        run: |
-          set -euo pipefail
-          curl -fsSL -o apktool.jar \
-            https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar
-          curl -fsSL -o uber-apk-signer.jar \
-            https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar
-          java -jar apktool.jar --version
-          java -jar uber-apk-signer.jar -v
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
 
-      - name: Prepare signing key
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-        run: |
-          set -euo pipefail
-          if [ -z "${KEYSTORE_B64:-}" ]; then
-            echo "::error::ANDROID_KEYSTORE_B64 secret is not set"
-            exit 1
-          fi
-          printf '%s' "$KEYSTORE_B64" | base64 -d > flux.keystore
-          echo "keystore: loaded from ANDROID_KEYSTORE_B64"
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
 
-      - name: Repack and sign APKs
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Tauri CLI
+        run: npm install -g @tauri-apps/cli@2
+
+      - name: Build Android APK
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
+          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
           set -euo pipefail
-          keypass="fluxtunnel"
+          cd crates/flux-android
+          tauri android init --ci --skip-targets-install
+          tauri android build --apk --debug --target aarch64 --ci
+
+      - name: Collect APK
+        run: |
+          set -euo pipefail
           mkdir -p dist
-          for abi in arm64 armv7; do
-            work="work-$abi"
-            echo "::group::repack $abi"
-            java -jar apktool.jar d -s -f "upstream/$abi.apk" -o "$work" >/dev/null
-            sed -i 's|<string name="app_name">FlClash</string>|<string name="app_name">FluxTunnel</string>|' \
-              "$work/res/values/strings.xml"
-            if ! grep -q '<string name="app_name">FluxTunnel</string>' "$work/res/values/strings.xml"; then
-              echo "::error::app_name not replaced for $abi"
-              exit 1
-            fi
-            python3 - "$work/res/values/attrs.xml" <<'PY'
-          import sys, pathlib
-          p = pathlib.Path(sys.argv[1])
-          text = p.read_text(encoding='utf-8')
-          if 'name="srcCompat"' not in text:
-              text = text.replace('</resources>', '    <attr name="srcCompat" format="reference" />\n</resources>')
-              p.write_text(text, encoding='utf-8')
-          PY
-            java -jar apktool.jar b "$work" -o "unsigned-$abi.apk" >/dev/null
-            rm -rf "signed-$abi"
-            java -jar uber-apk-signer.jar --apks "unsigned-$abi.apk" --out "signed-$abi" \
-              --ks flux.keystore --ksAlias flux --ksPass "$keypass" --ksKeyPass "$keypass" >/dev/null
-            cp "$(ls signed-$abi/*.apk)" "dist/FluxTunnel-${VERSION}-android-${abi}.apk"
-            echo "::endgroup::"
-          done
-          ls -lh dist
+          find crates/flux-android/gen/android/app/build/outputs/apk -name "*.apk" -print -exec cp {} dist/ \;
+          ls -la dist
 
-      - name: Verify APKs
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          cd dist
-          count=$(ls -1 *.apk | wc -l)
-          if [ "$count" -ne 2 ]; then
-            echo "::error::expected 2 APKs, found $count"
-            exit 1
-          fi
-          for abi in arm64 armv7; do
-            f="FluxTunnel-${VERSION}-android-${abi}.apk"
-            if [ ! -f "$f" ]; then
-              echo "::error::$f missing"
-              exit 1
-            fi
-            size=$(stat -c%s "$f")
-            if [ "$size" -lt 5000000 ]; then
-              echo "::error::$f is only ${size} bytes"
-              exit 1
-            fi
-            java -jar "$GITHUB_WORKSPACE/uber-apk-signer.jar" --apks "$f" -y >/dev/null
-            echo "$f: ${size} bytes, signature verified"
-          done
-          sha256sum *.apk > SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Upload APKs
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: fluxtunnel-android
-          path: |
-            dist/*.apk
-            dist/SHA256SUMS.txt
-            FLCLASH_VERSION.txt
+          name: FluxTunnel-android-${{ steps.version.outputs.version }}
+          path: dist/*.apk
           if-no-files-found: error
-
-      - name: Attach APKs to release
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          tag="v${{ steps.version.outputs.version }}"
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" \
-              --title "FluxTunnel ${{ steps.version.outputs.version }} — Windows + Android" \
-              --notes "见 Windows 任务生成的发布说明。"
-          fi
-          gh release upload "$tag" dist/*.apk dist/SHA256SUMS.txt FLCLASH_VERSION.txt \
-            --clobber --repo "$GITHUB_REPOSITORY"
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
-            --title "FluxTunnel ${{ steps.version.outputs.version }} — Windows + Android"
