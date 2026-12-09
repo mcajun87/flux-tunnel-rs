@@ -54,10 +54,13 @@ jobs:
 
       - name: Build Android APK
         env:
-          ANDROID_HOME: ${{ env.ANDROID_SDK_ROOT }}
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
           set -euo pipefail
+          ls /usr/local/lib/android/sdk/ndk || true
+          export NDK_HOME="$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -n1)"
+          echo "NDK_HOME=$NDK_HOME"
           cd crates/flux-android
           tauri android init --ci --skip-targets-install
           tauri android build --apk --debug --target aarch64 --ci
