@@ -113,7 +113,8 @@ fun Home() {
 @Composable
 fun Dashboard(running: Boolean, onToggle: () -> Unit) {
   val cs = MaterialTheme.colorScheme
-  val count = remember { NodeStore.load(androidx.compose.ui.platform.LocalContext.current).size }
+  val ctx = androidx.compose.ui.platform.LocalContext.current
+  val count = remember(ctx) { NodeStore.load(ctx).size }
   Spacer(Modifier.height(8.dp))
   Text("仪表盘", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
@@ -233,7 +234,8 @@ fun SpeedCard(title: String, rate: String, total: String, modifier: Modifier = M
 @Composable
 fun Profiles() {
   val cs = MaterialTheme.colorScheme
-  val count = remember { NodeStore.load(androidx.compose.ui.platform.LocalContext.current).size }
+  val ctx = androidx.compose.ui.platform.LocalContext.current
+  val count = remember(ctx) { NodeStore.load(ctx).size }
   Spacer(Modifier.height(8.dp))
   Text("配置", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
