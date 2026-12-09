@@ -2904,3 +2904,33 @@ body[data-theme="dark"] .node-row .node-speed.fast {
 .unlock-card.ok { border-left-color: #00a15c; }
 .unlock-card.bad { border-left-color: #f0464c; }
 .unlock-card.warn { border-left-color: #ff9800; }
+
+/* 关于页的 Clash 信息 / 系统信息 两张卡，字段排版照 Clash Verge Rev */
+.about-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.info-card .info-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 10px 2px;
+  border-top: 1px dashed var(--line, rgba(148, 163, 184, 0.26));
+  font-size: 13px;
+}
+
+.info-card .info-label {
+  color: var(--muted, #8b93a1);
+  white-space: nowrap;
+}
+
+.info-card .info-value {
+  color: var(--text, #e5e7eb);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+}

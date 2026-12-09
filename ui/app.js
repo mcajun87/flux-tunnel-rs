@@ -561,7 +561,73 @@ function renderAbout() {
     : `${engineName}（未连接）`;
   $("#about-data").textContent = state.data_dir || "--";
   refreshXrayInfo().catch(() => {});
+  renderInfoCards().catch(() => {});
 }
+
+function fmtInfoDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "--";
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const secs = Math.floor(seconds % 60);
+  if (days > 0) return `${days} 天 ${hours} 小时`;
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`;
+  if (minutes > 0) return `${minutes} 分 ${secs} 秒`;
+  return `${secs} 秒`;
+}
+
+async function renderInfoCards() {
+  const state = app.state;
+  if (!state) return;
+  const engine = state.engine || {};
+  const running = Boolean(engine.started_at);
+  $("#ci-kernel").textContent = engine.version
+    ? `${engine.engine_name || "mihomo"} ${engine.version}`
+    : running
+      ? state.settings.xray_enabled
+        ? "mihomo + xray（版本未知）"
+        : "mihomo（版本未知）"
+      : "未运行";
+  $("#ci-port").textContent = String(engine.mixed_port || state.settings.mixed_port || "--");
+  $("#ci-uptime").textContent = running
+    ? fmtInfoDuration(Date.now() / 1000 - engine.started_at)
+    : "--";
+  try {
+    const proxy = await invoke("system_proxy_status");
+    $("#ci-proxy").textContent = proxy.enabled ? proxy.server : "未启用";
+  } catch (error) {
+    $("#ci-proxy").textContent = "--";
+  }
+  try {
+    const profiles = await invoke("route_profiles");
+    const active = profiles.find((item) => item.profile === state.settings.route_profile);
+    $("#ci-rules").textContent = active ? String(active.count) : "--";
+  } catch (error) {
+    $("#ci-rules").textContent = "--";
+  }
+  if (!app.osInfo) {
+    app.osInfo = await invoke("system_info").catch(() => null);
+  }
+  $("#si-os").textContent = app.osInfo?.os || "--";
+  $("#si-autolaunch").textContent = state.settings.auto_launch ? "已开启" : "已关闭";
+  $("#si-mode").textContent = state.settings.xray_enabled
+    ? "内置内核 + Xray 侧车"
+    : "内置内核（mihomo）";
+  $("#si-updated").textContent = state.last_update_check
+    ? new Date(state.last_update_check * 1000).toLocaleString()
+    : "从未检查";
+  $("#si-version").textContent = `v${state.version}`;
+}
+
+setInterval(() => {
+  const state = app.state;
+  const engine = state?.engine;
+  const target = document.getElementById("ci-uptime");
+  if (!target) return;
+  target.textContent = engine?.started_at
+    ? fmtInfoDuration(Date.now() / 1000 - engine.started_at)
+    : "--";
+}, 1000);
 
 async function refreshXrayInfo() {
   const target = $("#about-xray");
@@ -1672,6 +1738,26 @@ function bindSettings() {
 
   $("#about-data-btn").addEventListener("click", openDataDir);
   $("#about-export").addEventListener("click", exportConfig);
+  $("#about-check").addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = "检查中…";
+    try {
+      const result = await invoke("check_update");
+      if (result.newer) {
+        toast(`发现新版本 v${result.latest}，当前 v${result.current}`, "warn", 4000);
+      } else {
+        toast(`已是最新版本 v${result.current}`, "info");
+      }
+      await refreshState();
+    } catch (error) {
+      toast(String(error), "error", 4000);
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  });
 
   // One-click repair for a proxy left behind by an unclean shutdown: the
   // engine must be stopped first, otherwise clearing it would cut the user's

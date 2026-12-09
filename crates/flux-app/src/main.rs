@@ -235,6 +235,8 @@ fn main() {
             unlock::unlock_items,
             unlock::unlock_check,
             commands::bing_wallpapers,
+            commands::system_info,
+            commands::check_update,
             commands::quit_app,
         ])
         .build(tauri::generate_context!())

@@ -22,6 +22,7 @@ pub struct StateDto {
     pub logs: Vec<LogLine>,
     pub data_dir: String,
     pub boot_ts: i64,
+    pub last_update_check: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -136,7 +137,7 @@ fn matches(node: &Node, query: &NodeQuery, needle: &str, tested: &HashSet<u64>) 
 #[tauri::command]
 pub async fn get_state(app: AppHandle, state: State<'_, AppState>) -> Result<StateDto, String> {
     let engine_info = engine::engine_info(&app).await;
-    let (settings, subscriptions, selected_node, stats, data_dir) = {
+    let (settings, subscriptions, selected_node, stats, data_dir, last_update_check) = {
         let store = state.store.read().await;
         (
             store.settings.clone(),
@@ -144,6 +145,7 @@ pub async fn get_state(app: AppHandle, state: State<'_, AppState>) -> Result<Sta
             store.selected_node,
             store.stats(),
             state.paths.data_dir.display().to_string(),
+            store.last_update_check,
         )
     };
     Ok(StateDto {
@@ -156,6 +158,7 @@ pub async fn get_state(app: AppHandle, state: State<'_, AppState>) -> Result<Sta
         logs: state.recent_logs(200),
         data_dir,
         boot_ts: state.boot_ts,
+        last_update_check: last_update_check,
     })
 }
 
@@ -1955,4 +1958,92 @@ pub async fn bing_wallpapers(app: AppHandle, count: Option<u8>) -> Result<Vec<Bi
         out.push(BingImage { data, date, title, copyright });
     }
     Ok(out)
+}
+
+#[tauri::command]
+pub async fn system_info() -> Result<Value, String> {
+    Ok(json!({ "os": os_label(), "arch": std::env::consts::ARCH }))
+}
+
+#[cfg(windows)]
+fn os_label() -> String {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+    let Ok(key) = key else {
+        return "Windows".to_string();
+    };
+    let product: String = key.get_value("ProductName").unwrap_or_default();
+    let build: String = key.get_value("CurrentBuild").unwrap_or_default();
+    let display: String = key.get_value("DisplayVersion").unwrap_or_default();
+    let number: u32 = build.parse().unwrap_or(0);
+    let name = if number >= 22000 { "Windows 11" } else { product.as_str() };
+    match (display.is_empty(), build.is_empty()) {
+        (false, false) => format!("{name} {display}（{build}）"),
+        (true, false) => format!("{name}（{build}）"),
+        _ => name.to_string(),
+    }
+}
+
+#[cfg(not(windows))]
+fn os_label() -> String {
+    std::env::consts::OS.to_string()
+}
+
+fn version_greater(latest: &str, current: &str) -> bool {
+    let parse = |text: &str| -> Vec<u64> {
+        text.trim_start_matches('v')
+            .split('.')
+            .map(|part| part.parse::<u64>().unwrap_or(0))
+            .collect()
+    };
+    let left = parse(latest);
+    let right = parse(current);
+    for index in 0..left.len().max(right.len()) {
+        let a = left.get(index).copied().unwrap_or(0);
+        let b = right.get(index).copied().unwrap_or(0);
+        if a != b {
+            return a > b;
+        }
+    }
+    false
+}
+
+#[tauri::command]
+pub async fn check_update(state: State<'_, AppState>) -> Result<Value, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let client = reqwest::Client::builder()
+        .user_agent("flux-tunnel-update")
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = client
+        .get("https://api.github.com/repos/mcajun87/flux-tunnel-rs/releases/latest")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|error| format!("请求检查更新失败: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!("检查更新失败：GitHub 返回 {}", response.status()));
+    }
+    let body: Value = response.json().await.map_err(|error| error.to_string())?;
+    let latest = body["tag_name"]
+        .as_str()
+        .unwrap_or_default()
+        .trim_start_matches('v')
+        .to_string();
+    let newer = !latest.is_empty() && version_greater(&latest, &current);
+    let checked_at = crate::state::now_ts();
+    {
+        let mut store = state.store.write().await;
+        store.last_update_check = checked_at;
+    }
+    let _ = state.persist_store().await;
+    Ok(json!({
+        "current": current,
+        "latest": latest,
+        "newer": newer,
+        "checked_at": checked_at,
+    }))
 }

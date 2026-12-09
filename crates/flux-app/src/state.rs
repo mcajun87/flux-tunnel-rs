@@ -45,6 +45,9 @@ pub struct Store {
     /// 0 = ids generated before the 53-bit migration.
     #[serde(default)]
     pub id_version: u32,
+    /// Unix time of the last "检查更新" run, shown in the about panel.
+    #[serde(default)]
+    pub last_update_check: i64,
 }
 
 fn default_version() -> u32 {
@@ -64,6 +67,7 @@ impl Default for Store {
             installed_at: now_ts(),
             initialized: false,
             id_version: 0,
+            last_update_check: 0,
         }
     }
 }
