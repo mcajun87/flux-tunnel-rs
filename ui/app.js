@@ -422,6 +422,13 @@ const ROUTE_PRESETS = [
   { profile: "global", alias: "V4-全局(Global)" },
 ];
 
+/// 三档的语义，写在开关下方，和 v2rayN 列表里的「数量」一起给出口径。
+const ROUTE_DESCS = {
+  bypass: "国内直连，其余走代理",
+  blacklist: "只有命中的规则走代理，其余直连",
+  global: "除局域网和环回外全部走代理",
+};
+
 async function renderRouteTable() {
   const box = $("#route-table");
   const select = $("#set-route-profile");
@@ -439,33 +446,35 @@ async function renderRouteTable() {
   } catch (error) {
     counts.error = true;
   }
-  box.innerHTML =
-    '<div class="route-head"><span></span><span>别名</span><span>数量</span><span>可选地址 (Url)</span></div>' +
-    ROUTE_PRESETS.map(
-      (row) => `<div class="route-row${row.profile === current ? " on" : ""}" data-profile="${row.profile}">
-        <input type="checkbox" class="checkbox"${row.profile === current ? " checked" : ""} />
-        <span class="route-alias">${row.alias}</span>
-        <span class="route-count">${counts[row.profile] ?? "--"}</span>
-        <span class="route-url">内置</span>
+  box.innerHTML = ROUTE_PRESETS.map(
+    (row) => `<div class="setting-row route-switch" data-profile="${row.profile}">
+        <div class="setting-text">
+          <div class="setting-title">${row.alias}</div>
+          <div class="setting-desc">${ROUTE_DESCS[row.profile]} · ${counts[row.profile] ?? "--"} 条规则</div>
+        </div>
+        <div class="setting-ctrl"><input type="checkbox" class="checkbox"${row.profile === current ? " checked" : ""} /></div>
       </div>`,
-    ).join("");
+  ).join("");
 }
 
 function bindRouteTable() {
-  // Delegated on document: the settings page and the table are both rebuilt,
-  // so per-element binding would go stale after a save.
+  // Delegated on document: the settings page and the switches are both rebuilt,
+  // so per-element binding would go stale after a save. 三档互斥，点哪行就切到
+  // 哪行，再点当前行不会关掉（v2rayN 的列表同样是单选）。
   document.addEventListener("click", (event) => {
     const target = event.target;
     if (!target || !target.closest) return;
-    const routeRow = target.closest(".route-row");
+    const routeRow = target.closest(".route-switch");
     if (!routeRow || !target.closest("#route-table")) return;
     const select = $("#set-route-profile");
     const profile = routeRow.dataset.profile;
-    if (select && profile && select.value !== profile) {
+    if (!select || !profile) return;
+    if (select.value !== profile) {
       select.value = profile;
       markSettingsDirty();
-      renderRouteTable();
     }
+    // 重绘一次，把被点掉的勾选状态摆回来。
+    renderRouteTable();
   });
   document.addEventListener("change", (event) => {
     const target = event.target;
