@@ -1,8 +1,10 @@
 # FluxTunnel
 
-> Rust 重写的桌面代理客户端：**Clash Verge Rev 风格界面 + v2rayN 风格工作流**，内置 Rust 代理内核 [clash-rs](https://github.com/Watfaq/clash-rs)。
+![FluxTunnel 首页](docs/home.png)
 
-FluxTunnel 是一个从零实现的 Tauri 2 + Rust 桌面应用，不再套壳 Clash Verge Rev、也不调用 v2rayN。它直接解析订阅链接里的节点 URI，生成 Clash 兼容配置，并驱动 Rust 编写的 clash-rs 内核完成真实代理连接。
+> Rust 重写的桌面代理客户端：**Clash Verge Rev 风格界面 + v2rayN 风格工作流**，主内核 [mihomo](https://github.com/MetaCubeX/mihomo)，可选 [Xray](https://github.com/XTLS/Xray-core) 侧车补位。
+
+FluxTunnel 是一个从零实现的 Tauri 2 + Rust 桌面应用，不套壳 Clash Verge Rev、也不调用 v2rayN。它自己解析订阅链接里的节点 URI，生成 mihomo 配置并驱动内核完成真实代理连接；mihomo 覆盖不到的协议再交给侧车 Xray 的 SOCKS 入口，两者进程独立、配置独立。
 
 默认订阅（可在「订阅」页修改）：
 
@@ -10,55 +12,64 @@ FluxTunnel 是一个从零实现的 Tauri 2 + Rust 桌面应用，不再套壳 C
 https://raw.githubusercontent.com/mcajun87/free-node-aggregator/main/sub/sub.txt
 ```
 
-该订阅约 **47,000 行 / 18 MB**，解析去重后约 **21,000 个唯一节点**，覆盖 VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / WireGuard 与少量 SSR。
+该订阅约 **47,000 行 / 18 MB**，解析去重后约 **21,000 个唯一节点**，覆盖 VLESS / VMess / Trojan / Shadowsocks / Hysteria2 / TUIC / WireGuard 与 SOCKS5。
 
 ---
 
 ## 功能
 
 ### 订阅与节点
-- Base64、明文节点列表自动识别；支持 `ss`、`ssr`、`vmess`、`vless`、`trojan`、`hysteria2` / `hy2`、`tuic`、`wireguard`、`socks5`、`http`。
-- 多订阅管理、自动更新、节点去重、收藏、按协议 / 状态 / 国家 / 延迟筛选。
-- 内置镜像回退：直连失败时自动尝试 `ghproxy`、`ghfast`、`gh-proxy`、`gitmirror`、`jsDelivr`、`githack`，最后回退到 GitHub API。
-- 本地订阅文件导入（`txt/yaml/yml`），适合离线或自建节点。
-- 21k 节点虚拟滚动列表，搜索 / 排序不卡顿。
+- Base64、明文节点列表自动识别；支持 `ss`、`vmess`、`vless`、`trojan`、`hysteria2` / `hy2`、`tuic`、`wireguard`、`socks5`。SSR 与 HTTP 节点照常解析入库，但标记「不支持」并排除在引擎配置外。
+- 多订阅管理、按订阅配置自动更新间隔、节点去重、收藏、按协议 / 状态 / 国家 / 延迟筛选。
+- 内置镜像回退：直连失败时依次尝试 `ghproxy`、`ghfast`、`gh-proxy`、`gitmirror`、`jsDelivr`、`githack`，最后回退到 GitHub API。
+- 本地订阅文件导入（`txt` / `yaml` / `yml`），适合离线或自建节点。
+- 21k 节点虚拟滚动列表，搜索、排序、批量测速不卡顿。
 
 ### 连接与测速
-- 通过 clash-rs 控制器 API 切换节点、测真实延迟、开关规则 / 全局 / 直连模式。
-- 批量测速（默认并发 16，可取消），自动选择最快节点。
+- 通过 mihomo 控制器 API 切节点、测真实延迟、切规则 / 全局 / 直连模式。
+- 两种测速：延迟测速（默认 gstatic 的 generate_204）与下载测速（10 MB 文件），并发数与超时可配；支持「测速并选最快」。
 - 一键恢复上次节点；启动时可选自动连接。
-- 系统代理（Windows 注册表 + InternetSetOption）与 TUN 模式（需管理员）。
-- 流量统计、实时日志、托盘常驻。
+- **代理网络（IE 代理）开关**：开 = 写入系统代理，关 = 直接写回启用前的原始 `ProxyServer` / `ProxyOverride` 并清掉 PAC，避免残留设置把浏览器劫持到死端口；设置页有诊断面板可看 `enable / server / listening / dead / PAC` 全量状态。
+- TUN 模式（需管理员），FakeIP 只对 TUN 生效。
+- 流量统计、实时日志、托盘常驻、开机自启。
+
+### 规则与分流
+- 三套内置预置：绕过大陆（Whitelist）、黑名单（Blacklist）、全局（Global），另有全局模式直接 `MATCH` 兜底。
+- 自定义规则改为**结构化规则表**：类型（`DOMAIN-SUFFIX` / `DOMAIN` / `DOMAIN-KEYWORD` / `IP-CIDR` / `IP-CIDR6` / `GEOIP` / `PROCESS-NAME` / 整行 `RAW`）、内容、出站（代理 / 直连 / 拒绝）、备注、启用开关、上下移与删除；保存时逐行校验，含逗号或 IP 缺掩码的行直接跳过。
+- 规则集即 mihomo `rule-providers`：可手工添加或一键导入（粘贴 JSON 数组 / 选 `.json`），字段含别名、行为（`domain` / `ipcidr` / `classical`）、出站、更新间隔、启用开关；落库后生成 `rs_<key>` provider 与对应 `RULE-SET` 规则。
+- 域名解析策略三档，照 v2rayN 写进内核的 Xray `routing.domainStrategy` 语义实现：`AsIs` 不解析、IP 规则一律带 `no-resolve`；`IPOnDemand` 保持导入顺序、遇 IP 规则即解析；`IPIfNonMatch` 域名规则全不命中才解析，因此生成配置时会把 IP 类规则与 `ipcidr` 规则集整体挪到域名类规则集之后（`classical` 集合无法窥探内部，保持原位）。
+- 广告拦截单一开关：挂 `Loyalsoldier/clash-rules` 的 `reject.txt`（`domain` 行为）规则集，`RULE-SET,...,REJECT`，随上游每天更新。
 
 ### 界面
-- 深色 / 浅色主题，Clash Verge Rev 风格侧边栏、卡片、Hero、开关与节点表格。
-- 首页概览、节点列表、订阅、规则、设置、日志六个页面。
+- 深色 / 浅色主题（白色 / 黑色分段开关）+ 6 色主题色板，按钮、开关、图表线条跟着变。
+- 必应每日一图做成全局壁纸，卡片浮在图上；侧栏底部缩略图可换图。
+- 八个页面：首页概览、代理节点、订阅、连接、规则、日志、测试、设置；「测试」页是 13 项流媒体 / AI 解锁检测（Bilibili 两区、ChatGPT、Claude、Gemini、Muse AI、YouTube Premium、Bahamut、Netflix、Disney+、Prime Video、Spotify、TikTok）。
 - 无前端构建步骤：`ui/` 是纯静态 HTML/CSS/JS，Tauri 直接加载，CI 不需要 Node。
 
 ## 架构
 
 ```
-crates/flux-core     纯 Rust：订阅解码、URI 解析、节点模型、Clash 配置生成
-crates/flux-app      Tauri 2 应用：状态持久化、订阅下载、引擎进程管理、系统代理、托盘
+crates/flux-core     纯 Rust：订阅解码、URI 解析、节点模型、mihomo / Xray 配置生成、规则分层
+crates/flux-app      Tauri 2 应用：状态持久化、订阅下载、内核进程管理、系统代理、托盘、更新检查
 ui/                  静态前端（无 npm）
-resources/engine/    clash-rs 内核（CI 下载，本地用脚本拉取）
+resources/engine/    mihomo.exe + xray.exe + Country.mmdb（CI 下载，不入库）
 ```
 
-代理协议实现交给 **clash-rs**（同样是 Rust，GPL-3.0），FluxTunnel 负责 UI、订阅、配置、进程与系统集成。这样既保持 Rust 技术栈，又能真正连上节点，而不是自己写半成品协议栈。
+代理协议实现交给 **mihomo**（Clash.Meta 内核）与 **Xray**，FluxTunnel 只负责 UI、订阅、配置生成、进程与系统集成。默认按协议自动选内核（mihomo 优先，Xray 兜底），也可在设置里对单个协议强制指定内核。
 
 ## 构建
 
 ### 前置
-- Rust stable（Windows 推荐 MSVC 工具链；GNU 工具链也可编译）
+- Rust stable（Windows 推荐 MSVC 工具链）
 - Tauri 2 系统依赖（Windows 只需 WebView2，Win10/11 自带）
-- 把 clash-rs 放到 `crates/flux-app/resources/engine/`：
-  - Windows：`clash-rs.exe`
-  - macOS / Linux：`clash-rs`
-  - 或设置环境变量 `FLUX_ENGINE_PATH` 指向内核。
+- 把内核放进 `crates/flux-app/resources/engine/`：
+  - `mihomo.exe`（[MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo) releases）
+  - `xray.exe`（[XTLS/Xray-core](https://github.com/XTLS/Xray-core) releases，可选）
+  - `Country.mmdb`（[Loyalsoldier/geoip](https://github.com/Loyalsoldier/geoip) releases）
+  - 也可在设置里填 `engine_path` 指向别处的内核。
 
 ```powershell
 # Windows 本地
-./scripts/fetch-engine.ps1
 cargo test -p flux-core
 cargo build -p flux-tunnel
 # 运行（开发）
@@ -73,7 +84,7 @@ cd crates/flux-app
 cargo tauri build
 ```
 
-CI（`.github/workflows/build.yml`）会下载 Windows 版 clash-rs 并生成 NSIS 安装包；`.github/workflows/android.yml` 会打包 FlClash 的 arm64 / armv7 APK（Android 端直接使用 FlClash）。
+CI（`.github/workflows/build.yml`）分两个任务：`windows` 下载 mihomo v1.19.x、Country.mmdb 与 Xray v26.11.9，跑 `cargo test -p flux-core`，出 NSIS 安装包并发布到 Release；`android` 拉 FlClash 官方 APK，重打包改名为 FluxTunnel 并签名，与 Windows 同版本同 Release 发布。Android 说明见 [`docs/ANDROID.md`](docs/ANDROID.md)。
 
 ## 开发辅助
 
@@ -86,7 +97,7 @@ cargo run -p flux-core --example parse_sub -- path/to/decoded.txt
 
 | 变量 | 作用 |
 | --- | --- |
-| `FLUX_ENGINE_PATH` | 指定 clash-rs 可执行文件 |
+| `FLUX_ENGINE_PATH` | 指定 mihomo 可执行文件 |
 | `FLUX_SEED_FILE` | 首次启动时导入本地订阅文件，跳过网络拉取 |
 | `FLUX_NO_ENGINE=1` | 不自动启动内核（只调 UI 时使用） |
 
@@ -94,19 +105,23 @@ cargo run -p flux-core --example parse_sub -- path/to/decoded.txt
 
 `%APPDATA%\com.mcajun87.fluxtunnel\`（Windows）：
 
-- `store.json`：设置、订阅、收藏
+- `store.json`：设置、订阅、收藏、规则表与规则集
 - `nodes.json`：解析后的节点缓存
-- `runtime/config.yaml`：生成的 Clash 配置
-- `engine.log`：内核日志（内存日志同时可在「日志」页查看）
+- `runtime/config.yaml`：生成的 mihomo 配置
+- `runtime/rulesets/`：内核下载的规则集缓存
+- `engine.log`：内核日志（「日志」页同时展示）
+- `bing/`：必应每日一图缓存
+- `proxy_backup.txt`：系统代理原始值存档
 
 ## 已知限制
 
-- **SSR 不支持**：clash-rs 不实现 ShadowsocksR，订阅中的 SSR 节点会显示但标记「不支持」。当前订阅中约 31 条。
-- **首次加载 21k 节点约需 30–60 秒**：clash-rs 要为每个节点构建 outbound。设置里可限制引擎加载数量（`max_engine_nodes`）以加快启动。
-- 系统代理自动切换目前只实现 Windows；macOS/Linux 会提示手动设置。
-- TUN 需要管理员权限；Windows 使用 clash-rs 内置 Wintun。
-- 大量免费节点本身可用率低（抽样约 5–25%），建议先测速再选择。
+- **SSR / HTTP 节点不支持**：解析后标记「不支持」，不会写进内核配置。当前订阅里这类节点占比很小。
+- **首次加载 21k 节点约需 30–60 秒**：mihomo 要为每个节点建 outbound。设置里可限制交给内核的节点数（`max_engine_nodes`）以加快启动。
+- 系统代理的自动切换只在 Windows 实现；macOS / Linux 会提示手动设置。
+- TUN 需要管理员权限；FakeIP 仅 TUN 生效。
+- Xray 侧车没有 uTLS 指纹伪装，依赖该特性的节点会连不上。
+- 免费节点本身可用率低（抽样约 5–25%），建议先测速再选。
 
 ## 许可证
 
-GPL-3.0-or-later。clash-rs 亦为 GPL-3.0，作为独立进程分发。
+GPL-3.0-or-later。mihomo 与 Xray 各自以其许可证作为独立进程分发。
