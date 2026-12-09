@@ -58,7 +58,7 @@ class MainActivity : TauriActivity() {
     fun accents(): String {
       val json = JSONObject()
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        sysColor("system_accent1_200")?.let { json.put("primaryDark", it) }
+        sysColor("system_accent1_300")?.let { json.put("primaryDark", it) }
         sysColor("system_accent1_500")?.let { json.put("primaryLight", it) }
         sysColor("system_accent1_800")?.let { json.put("containerLight", it) }
       }
