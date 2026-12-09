@@ -90,7 +90,7 @@ fn seed_builtin(data: &mut Persisted) {
     let mut sub = Subscription::new(BUILTIN_NAME, "builtin://sub-mini");
     sub.id = BUILTIN_ID.to_string();
     sub.source = "builtin".into();
-    let outcome = parse_subscription(BUILTIN, BUILTIN_ID);
+    let mut outcome = parse_subscription(BUILTIN, BUILTIN_ID);
     for node in &mut outcome.nodes {
         node.subscription_id = BUILTIN_ID.into();
     }
@@ -181,7 +181,7 @@ async fn add_subscription(
     let mut sub = Subscription::new(if name.trim().is_empty() { "新订阅".to_string() } else { name }, url.clone());
     sub.id = id.clone();
     sub.source = "remote".into();
-    let outcome = parse_subscription(&body, &id);
+    let mut outcome = parse_subscription(&body, &id);
     for node in &mut outcome.nodes {
         node.subscription_id = id.clone();
     }
@@ -223,7 +223,7 @@ async fn refresh_subscription(
         return Ok(snap);
     }
     let body = fetch(&url).await?;
-    let outcome = parse_subscription(&body, &id);
+    let mut outcome = parse_subscription(&body, &id);
     let mut guard = state.inner.lock().unwrap();
     guard.nodes.retain(|n| n.subscription_id != id);
     let count = outcome.nodes.len();
