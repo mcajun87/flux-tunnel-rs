@@ -34,10 +34,10 @@ fn apply_proxy(enable: bool, server: &str, bypass: &str) -> Result<(), String> {
         .map_err(|error| format!("打开 Internet 设置失败: {error}"))?;
     key.set_value("ProxyEnable", &if enable { 1u32 } else { 0u32 })
         .map_err(|error| format!("写入 ProxyEnable 失败: {error}"))?;
-    if enable {
-        key.set_value("ProxyServer", &server)
-            .map_err(|error| format!("写入 ProxyServer 失败: {error}"))?;
-    }
+    // ProxyServer 无论开关都写：关闭时用于把启用前的地址写回原样，避免留
+    // 下 127.0.0.1:<我们的端口> 这种"下次在 IE 里再打开就指到别人端口"的坑。
+    key.set_value("ProxyServer", &server)
+        .map_err(|error| format!("写入 ProxyServer 失败: {error}"))?;
     key.set_value("ProxyOverride", &bypass)
         .map_err(|error| format!("写入 ProxyOverride 失败: {error}"))?;
     Ok(())
