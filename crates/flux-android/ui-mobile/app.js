@@ -252,10 +252,58 @@ function saveSettings() {
   } catch (e) {}
 }
 
+function hexToRgb(hex) {
+  const h = (hex || "").replace("#", "");
+  if (h.length !== 6) return null;
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+function mixHex(hex, base, ratio) {
+  const a = hexToRgb(hex), b = hexToRgb(base);
+  if (!a || !b) return hex;
+  const c = a.map((v, i) => Math.round(v * ratio + b[i] * (1 - ratio)));
+  return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+let monetCache = null;
+
+function nativeAccents() {
+  const bridge = window.FluxMonet;
+  if (!bridge || typeof bridge.accents !== "function") return null;
+  try {
+    const raw = bridge.accents();
+    const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return obj && obj.primaryDark ? obj : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function applyMonet(light) {
+  const root = document.documentElement;
+  const keys = ["--accent", "--accent-dim", "--on-accent"];
+  if (!settings.monet) {
+    keys.forEach((k) => root.style.removeProperty(k));
+    return;
+  }
+  monetCache = monetCache || nativeAccents();
+  if (!monetCache) return;
+  const accent = light ? monetCache.primaryLight : monetCache.primaryDark;
+  const surface = light ? "#faf8fd" : "#0e1013";
+  const container = light ? mixHex(accent, surface, 0.18) : mixHex(accent, surface, 0.28);
+  root.style.setProperty("--accent", accent);
+  root.style.setProperty("--accent-dim", container);
+  root.style.setProperty("--on-accent", light ? "#ffffff" : "#0a2236");
+}
+
 function applyTheme() {
   const mode = settings.theme;
   const light = mode === "浅色" || (mode === "跟随系统" && window.matchMedia("(prefers-color-scheme: light)").matches);
   document.body.classList.toggle("light", light);
+  applyMonet(light);
+  if (window.FluxMonet && typeof window.FluxMonet.setBars === "function") {
+    try { window.FluxMonet.setBars(!light); } catch (e) {}
+  }
 }
 
 function closePicker() {
@@ -325,7 +373,11 @@ function renderSettings() {
           settings[item.key] = !settings[item.key];
           saveSettings();
           sw.classList.toggle("on", settings[item.key]);
-          if (item.key === "monet" && settings[item.key]) toast("莫奈取色接入系统取色后在 Android 12+ 生效");
+          if (item.key === "monet") {
+            monetCache = null;
+            applyTheme();
+            toast(settings[item.key] ? "已按系统壁纸取色" : "已恢复默认蓝色");
+          }
         };
         row.appendChild(sw);
       } else if (item.type === "select" || item.type === "text") {

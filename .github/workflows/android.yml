@@ -63,6 +63,9 @@ jobs:
           echo "NDK_HOME=$NDK_HOME"
           cd crates/flux-android
           tauri android init --ci --skip-targets-install
+          # 覆盖模板 MainActivity：注入莫奈取色 / 系统栏明暗的原生桥
+          cp android-src/MainActivity.kt gen/android/app/src/main/java/com/mcajun87/fluxtunnel/MainActivity.kt
+          grep -n "FluxMonet" gen/android/app/src/main/java/com/mcajun87/fluxtunnel/MainActivity.kt
           tauri android build --apk --debug --target aarch64 --ci
 
       - name: Collect APK
