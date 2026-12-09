@@ -19,7 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
-data class NodeItem(val name: String, val protocol: String, val server: String)
+data class NodeItem(val name: String, val protocol: String, val server: String, val port: Int = 0)
 
 /** 全局选中的节点（单例，够用到接内核为止） */
 object AppState {
@@ -29,18 +29,23 @@ object AppState {
 object NodeStore {
   private var cache: List<NodeItem>? = null
 
+  /** 优先走 Rust（内含 base64/订阅格式的完整解析），失败才退回 Kotlin 简易解析。 */
   fun load(ctx: Context): List<NodeItem> {
     cache?.let { return it }
-    var raw = ctx.assets.open("sub-mini.txt").bufferedReader().use { it.readText() }
-    // 订阅可能是整段 base64（v2rayNG/Clash 的常见下发格式），先解码再按行解析
-    if (!raw.contains("://")) {
-      raw = runCatching {
-        String(android.util.Base64.decode(raw.trim(), android.util.Base64.DEFAULT), Charsets.UTF_8)
-      }.getOrDefault(raw)
-    }
-    val list = raw.lineSequence().mapNotNull { parse(it) }.toList()
+    val raw = ctx.assets.open("sub-mini.txt").bufferedReader().use { it.readText() }
+    val list = NativeBridge.nodes(raw) ?: fallback(raw)
     cache = list
     return list
+  }
+
+  private fun fallback(raw: String): List<NodeItem> {
+    var text = raw
+    if (!text.contains("://")) {
+      text = runCatching {
+        String(android.util.Base64.decode(text.trim(), android.util.Base64.DEFAULT), Charsets.UTF_8)
+      }.getOrDefault(text)
+    }
+    return text.lineSequence().mapNotNull { parse(it) }.toList()
   }
 
   private fun parse(line: String): NodeItem? {
@@ -75,7 +80,11 @@ fun NodesScreen(onBack: () -> Unit) {
       IconButton(onClick = onBack) { Icon(Icons.Filled.ArrowBack, contentDescription = "返回") }
       Column(Modifier.weight(1f)) {
         Text("节点", style = MaterialTheme.typography.headlineSmall)
-        Text("${nodes.size} 个 · 内置订阅", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Text(
+          "${nodes.size} 个 · 内置订阅 · " + if (NativeBridge.loaded) "Rust ${NativeBridge.coreVersion()}" else "Kotlin 兜底",
+          style = MaterialTheme.typography.bodySmall,
+          color = cs.onSurfaceVariant
+        )
       }
     }
     Spacer(Modifier.height(8.dp))

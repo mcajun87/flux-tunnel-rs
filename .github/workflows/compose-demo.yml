@@ -14,10 +14,30 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: flux-jni
+      - name: Build flux-jni (arm64-v8a)
+        run: |
+          NDK=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n1)
+          echo "NDK=$NDK"
+          BIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android26-clang"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
+          cargo build -p flux-jni --release --target aarch64-linux-android
+          mkdir -p compose-demo/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/libflux_jni.so compose-demo/app/src/main/jniLibs/arm64-v8a/libflux_jni.so
+          ls -l compose-demo/app/src/main/jniLibs/arm64-v8a
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
       - run: gradle -p compose-demo assembleDebug --no-daemon
+      - name: Check native lib is packaged
+        run: unzip -l compose-demo/app/build/outputs/apk/debug/app-debug.apk | grep libflux_jni
       - uses: actions/upload-artifact@v4
         with:
           name: FluxTunnel-compose

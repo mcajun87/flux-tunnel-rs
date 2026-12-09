@@ -1,0 +1,41 @@
+package com.mcajun87.fluxtunnel.compose
+
+import org.json.JSONObject
+
+/**
+ * 与 Rust 核心的 JNI 桥。库没打进包或加载失败时 [loaded] 为 false，
+ * 上层回退到纯 Kotlin 解析（只用于兜底，功能会缩水）。
+ */
+object NativeBridge {
+  val loaded: Boolean = runCatching { System.loadLibrary("flux_jni") }.isSuccess
+
+  external fun version(): String
+  external fun parseNodes(body: String): String
+  external fun engineCount(body: String): String
+
+  fun coreVersion(): String =
+    if (!loaded) "kotlin" else runCatching { JSONObject(version()).optString("version", "?") }.getOrDefault("?")
+
+  /** 交给 Rust 解析订阅正文（明文或整段 base64 都可以）。 */
+  fun nodes(body: String): List<NodeItem>? {
+    if (!loaded) return null
+    return runCatching {
+      val root = JSONObject(parseNodes(body))
+      if (!root.optBoolean("ok")) return@runCatching null
+      val arr = root.getJSONArray("nodes")
+      buildList {
+        for (i in 0 until arr.length()) {
+          val o = arr.getJSONObject(i)
+          add(
+            NodeItem(
+              name = o.optString("name", "未命名"),
+              protocol = o.optString("protocol", "unknown").uppercase(),
+              server = o.optString("server", "—"),
+              port = o.optInt("port", 0)
+            )
+          )
+        }
+      }
+    }.getOrNull()
+  }
+}
