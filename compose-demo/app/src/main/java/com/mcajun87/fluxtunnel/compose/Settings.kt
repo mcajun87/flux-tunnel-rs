@@ -107,7 +107,7 @@ private fun SettingGroup(title: String, content: @Composable ColumnScope.() -> U
 }
 
 @Composable
-private fun RowTitle(title: String, desc: String? = null) {
+private fun androidx.compose.foundation.layout.RowScope.RowTitle(title: String, desc: String? = null) {
   Column(Modifier.weight(1f)) {
     Text(title, style = MaterialTheme.typography.titleSmall)
     if (desc != null) Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
