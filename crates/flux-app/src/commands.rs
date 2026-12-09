@@ -1316,6 +1316,10 @@ pub async fn update_settings(
         "off" | "auto" | "unchanged" => next.system_proxy_mode.clone(),
         _ => "off".to_string(),
     };
+    // 开了 IPv6 就不能再阻止 AAAA，否则 ipv6 会被配置层静默关掉。
+    if next.ipv6 {
+        next.block_aaaa = false;
+    }
 
     let restart_required = {
         let store = state.store.read().await;

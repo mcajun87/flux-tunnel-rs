@@ -337,11 +337,16 @@ impl Default for Settings {
 impl Settings {
     /// Local socks port the Xray sidecar listens on.
     pub fn xray_socks_port(&self) -> u16 {
-        if self.xray_port == 0 {
+        let candidate = if self.xray_port == 0 {
             self.mixed_port.saturating_add(1)
         } else {
             self.xray_port
+        };
+        // Xray 占 socks 与 socks+1 两个端口，撞上混合端口会让 mihomo 起不来。
+        if candidate == self.mixed_port || candidate.saturating_add(1) == self.mixed_port {
+            return self.mixed_port.saturating_add(1);
         }
+        candidate
     }
 
     /// Which core should dial this protocol, given the user's per-protocol map.
