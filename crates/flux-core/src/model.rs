@@ -266,6 +266,9 @@ pub struct Settings {
     // ---- System proxy mode (v2rayN style "系统代理设置") ----
     /// `off` | `auto` | `unchanged`
     pub system_proxy_mode: String,
+    /// While TUN owns every packet the system proxy is switched off; this
+    /// remembers the mode to put back when TUN is turned off again.
+    pub tun_proxy_paused_mode: String,
 
     // ---- Diagnostics ----
     /// Persist panic / crash records locally; never uploaded.
@@ -324,6 +327,7 @@ impl Default for Settings {
             rule_resolve: "ipifnonmatch".to_string(),
             block_ads: false,
             system_proxy_mode: "off".to_string(),
+            tun_proxy_paused_mode: String::new(),
             crash_dump: false,
             outbound_presolve: false,
         }

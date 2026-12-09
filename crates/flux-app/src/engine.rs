@@ -557,14 +557,25 @@ async fn wait_until_ready(app: AppHandle) {
                     .await
                     .ok()
                     .and_then(|value| value["version"].as_str().map(|s| s.to_string()));
-                let (selected, system_proxy, mixed_port) = {
-                    let store = state.store.read().await;
+                let (selected, should_proxy, mixed_port, bypass) = {
+                    let mut store = state.store.write().await;
+                    let active = {
+                        let settings = &store.settings;
+                        settings.system_proxy_active() && !settings.tun_enable
+                    };
+                    if store.settings.system_proxy != active {
+                        // Keep the boolean in step with the three-state mode so
+                        // the switch on the home page never lies about the OS.
+                        store.settings.system_proxy = active;
+                    }
                     (
                         store.selected_node,
-                        store.settings.system_proxy,
+                        active,
                         store.settings.mixed_port,
+                        store.settings.proxy_bypass.clone(),
                     )
                 };
+                let _ = state.persist_store().await;
                 {
                     let mut engine = state.engine.lock().await;
                     engine.status = EngineStatus::Running;
@@ -578,12 +589,8 @@ async fn wait_until_ready(app: AppHandle) {
                         state.push_log(&app, "warn", format!("恢复上次节点失败: {error}"));
                     }
                 }
-                if system_proxy {
+                if should_proxy {
                     let backup = state.paths.data_dir.join("proxy_backup.txt");
-                    let bypass = {
-                        let store = state.store.read().await;
-                        store.settings.proxy_bypass.clone()
-                    };
                     if let Err(error) = crate::sysproxy::set_system_proxy(
                         true,
                         mixed_port,

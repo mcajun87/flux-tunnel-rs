@@ -1349,6 +1349,15 @@ pub async fn update_settings(
             || old.block_ads != next.block_ads
     };
 
+    let bypass_changed = {
+        let store = state.store.read().await;
+        store.settings.proxy_bypass != next.proxy_bypass
+    };
+    let interval_changed = {
+        let store = state.store.read().await;
+        store.settings.subscription_interval_hours != next.subscription_interval_hours
+    };
+
     if next.auto_launch {
         let _ = crate::sysproxy::set_autostart(true);
     } else {
@@ -1366,6 +1375,38 @@ pub async fn update_settings(
         .close_to_tray
         .store(next.close_to_tray, AtomicOrdering::Relaxed);
     state.persist_store().await.map_err(|error| error.to_string())?;
+    // 全局订阅间隔改了要落到每个订阅上，否则老订阅仍按自己的旧周期跑。
+    if interval_changed {
+        let hours = next.subscription_interval_hours.max(1);
+        {
+            let mut store = state.store.write().await;
+            for subscription in store.subscriptions.iter_mut() {
+                if subscription.source == "remote" {
+                    subscription.auto_update_hours = hours;
+                }
+            }
+        }
+        let _ = state.persist_store().await;
+    }
+    // 例外列表改了要立刻重写注册表，否则用户改完发现绕过规则没生效。
+    if bypass_changed {
+        let info = engine::engine_info(&app).await;
+        if info.status == engine::EngineStatus::Running {
+            let (mode, port, bypass, tun) = {
+                let store = state.store.read().await;
+                (
+                    store.settings.system_proxy_mode.clone(),
+                    store.settings.mixed_port,
+                    store.settings.proxy_bypass.clone(),
+                    store.settings.tun_enable,
+                )
+            };
+            if mode == "auto" && !tun && crate::sysproxy::port_is_listening(port) {
+                let backup = state.paths.data_dir.join("proxy_backup.txt");
+                let _ = crate::sysproxy::set_system_proxy(true, port, &backup, &bypass);
+            }
+        }
+    }
     let _ = engine::set_mode(&app, &next.mode).await;
     let _ = app.emit("settings", json!(next));
     Ok(json!({ "restart_required": restart_required }))
@@ -1377,17 +1418,21 @@ pub async fn set_system_proxy(
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<(), String> {
-    let (port, bypass) = {
+    let (port, bypass, tun_enable) = {
         let store = state.store.read().await;
         (
             store.settings.mixed_port,
             store.settings.proxy_bypass.clone(),
+            store.settings.tun_enable,
         )
     };
     if enabled {
         let info = engine::engine_info(&app).await;
         if info.status != engine::EngineStatus::Running {
             return Err("请先启动引擎".to_string());
+        }
+        if tun_enable {
+            return Err("TUN 模式已接管全部流量，系统代理不需要开启".to_string());
         }
     }
     let backup = state.paths.data_dir.join("proxy_backup.txt");
@@ -1428,6 +1473,22 @@ pub async fn set_system_proxy_mode(
         let info = engine::engine_info(&app).await;
         if info.status != engine::EngineStatus::Running {
             return Err("请先启动引擎".to_string());
+        }
+    }
+    if mode == "auto" {
+        let tun_enable = {
+            let store = state.store.read().await;
+            store.settings.tun_enable
+        };
+        if tun_enable {
+            return Err("TUN 模式已接管全部流量，系统代理不需要开启".to_string());
+        }
+        // 改了混合端口但还没重启内核时，这里必须拦住：否则系统代理会被
+        // 指到一个没人监听的端口，用户会直接断网。
+        if !crate::sysproxy::port_is_listening(port) {
+            return Err(format!(
+                "127.0.0.1:{port} 还没有监听，请先重启内核再开启系统代理"
+            ));
         }
     }
     let backup = state.paths.data_dir.join("proxy_backup.txt");
@@ -1510,12 +1571,42 @@ pub async fn repair_system_proxy(
 }
 
 #[tauri::command]
-pub async fn set_tun(    app: AppHandle,
+pub async fn set_tun(
+    app: AppHandle,
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<(), String> {
+    let (prev_mode, was_on) = {
+        let store = state.store.read().await;
+        (
+            store.settings.system_proxy_mode.clone(),
+            store.settings.system_proxy,
+        )
+    };
+    // v2rayN 的联动：TUN 接管全部流量时系统代理必须让位，否则流量会先被
+    // 系统代理送进本地混合端口、再进 TUN，等于自己代理自己。
+    if enabled && was_on {
+        let backup = state.paths.data_dir.join("proxy_backup.txt");
+        crate::sysproxy::set_system_proxy(false, 0, &backup, "")?;
+    }
     {
         let mut store = state.store.write().await;
+        if enabled {
+            if was_on {
+                store.settings.system_proxy = false;
+                if store.settings.tun_proxy_paused_mode.is_empty() {
+                    store.settings.tun_proxy_paused_mode = prev_mode;
+                }
+                store.settings.system_proxy_mode = "off".to_string();
+            }
+        } else {
+            // 关掉 TUN 后把之前被暂停的系统代理模式接回来，重启时按它重新设置。
+            let paused = std::mem::take(&mut store.settings.tun_proxy_paused_mode);
+            if !paused.is_empty() && paused != "off" {
+                store.settings.system_proxy_mode = paused;
+                store.settings.system_proxy = false;
+            }
+        }
         store.settings.tun_enable = enabled;
     }
     state.persist_store().await.map_err(|error| error.to_string())?;

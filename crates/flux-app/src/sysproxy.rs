@@ -127,7 +127,7 @@ pub fn set_system_proxy(
 }
 
 #[cfg(windows)]
-fn port_is_listening(port: u16) -> bool {
+pub fn port_is_listening(port: u16) -> bool {
     std::net::TcpStream::connect_timeout(
         &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
         std::time::Duration::from_millis(400),

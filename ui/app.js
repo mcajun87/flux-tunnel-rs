@@ -510,6 +510,7 @@ function renderSettings() {
   $("#set-dns-remote").value = s.dns_remote || "";
   $("#set-dns-bootstrap").value = s.dns_bootstrap || "";
   $("#set-block-aaaa").checked = s.block_aaaa !== false;
+  syncAaaaState();
   // Older stores have no fake-ip fields at all: keep the engine defaults.
   $("#set-fake-ip").checked = s.fake_ip !== false;
   $("#set-fake-ip-range").value = s.fake_ip_range || "198.18.0.1/16";
@@ -1556,6 +1557,14 @@ function bindRules() {
   });
 }
 
+function syncAaaaState() {
+  const ipv6 = $("#set-ipv6").checked;
+  const aaaa = $("#set-block-aaaa");
+  // 启用 IPv6 时不能再阻止 AAAA，否则 IPv6 等于没开。
+  if (ipv6) aaaa.checked = false;
+  aaaa.disabled = ipv6;
+}
+
 function markSettingsDirty() {
   app.settingsDirty = true;
   $("#settings-hint").textContent = "有未保存的修改。";
@@ -1569,6 +1578,10 @@ function bindSettings() {
     element.addEventListener("change", markSettingsDirty);
   });
   $("#set-theme").addEventListener("change", (event) => applyTheme(event.target.value));
+  $("#set-ipv6").addEventListener("change", () => {
+    syncAaaaState();
+    markSettingsDirty();
+  });
 
   $("#save-settings").addEventListener("click", async () => {
     if (!app.state) return;
