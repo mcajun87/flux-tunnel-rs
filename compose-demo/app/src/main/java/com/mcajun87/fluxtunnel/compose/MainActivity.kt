@@ -45,9 +45,16 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     setContent {
       val ctx = LocalContext.current
-      val dark = androidx.compose.foundation.isSystemInDarkTheme()
-      val scheme = remember(dark) {
-        if (android.os.Build.VERSION.SDK_INT >= 31)
+      val repo = remember { SettingsRepo(ctx) }
+      val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+      val dark = when (repo.themeMode) {
+        "深色" -> true
+        "浅色" -> false
+        else -> systemDark
+      }
+      val scheme = remember(dark, repo.monet) {
+        val dynamic = repo.monet && android.os.Build.VERSION.SDK_INT >= 31
+        if (dynamic)
           (if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx)
           else androidx.compose.material3.dynamicLightColorScheme(ctx))
         else if (dark) darkColorScheme() else lightColorScheme()
@@ -68,17 +75,18 @@ class MainActivity : ComponentActivity() {
             titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold)
           )
         }
-      ) { Home() }
+      ) { Home(repo) }
     }
   }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Home() {
+fun Home(repo: SettingsRepo) {
   var tab by remember { mutableIntStateOf(0) }
   var running by remember { mutableStateOf(false) }
   var nodesOpen by remember { mutableStateOf(false) }
+  var settingsOpen by remember { mutableStateOf(false) }
   Scaffold(
     containerColor = MaterialTheme.colorScheme.surface,
     bottomBar = {
@@ -101,10 +109,16 @@ fun Home() {
     Column(Modifier.padding(pad).fillMaxSize().padding(horizontal = 16.dp)) {
       if (nodesOpen) {
         NodesScreen { nodesOpen = false }
+      } else if (settingsOpen) {
+        SettingsScreen(repo) { settingsOpen = false }
       } else when (tab) {
         0 -> Dashboard(running) { running = !running }
         1 -> Profiles()
-        else -> Tools { nodesOpen = true }
+        else -> Tools(
+          repo = repo,
+          onOpenNodes = { nodesOpen = true },
+          onOpenSettings = { settingsOpen = true }
+        )
       }
     }
   }
@@ -271,7 +285,7 @@ fun Profiles() {
 }
 
 @Composable
-fun Tools(onOpenNodes: () -> Unit = {}) {
+fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
   val cs = MaterialTheme.colorScheme
   val ctx = androidx.compose.ui.platform.LocalContext.current
   val count = remember { NodeStore.load(ctx).size }
@@ -282,9 +296,12 @@ fun Tools(onOpenNodes: () -> Unit = {}) {
   Spacer(Modifier.height(12.dp))
   Text("设置", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
   RowsCard(listOf(
-    "语言" to "auto", "主题" to "跟随系统", "莫奈取色" to "", "分应用" to "",
+    "语言" to "auto",
+    "主题" to repo.themeMode,
+    "莫奈取色" to if (repo.monet) "已开启" else "关闭",
+    "分应用" to "",
     "备份与还原" to "", "进阶配置" to "", "常规" to ""
-  ))
+  ), onClick = { idx -> if (idx == 1 || idx == 2 || idx == 6) onOpenSettings() })
   Spacer(Modifier.height(12.dp))
   Text("其他", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
   RowsCard(listOf("免责声明" to "", "关于" to "0.1.13"))
