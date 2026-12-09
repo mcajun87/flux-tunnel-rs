@@ -1977,12 +1977,31 @@ fn os_label() -> String {
     let product: String = key.get_value("ProductName").unwrap_or_default();
     let build: String = key.get_value("CurrentBuild").unwrap_or_default();
     let display: String = key.get_value("DisplayVersion").unwrap_or_default();
+    let ubr: u32 = key.get_value("UBR").unwrap_or(0);
     let number: u32 = build.parse().unwrap_or(0);
-    let name = if number >= 22000 { "Windows 11" } else { product.as_str() };
-    match (display.is_empty(), build.is_empty()) {
-        (false, false) => format!("{name} {display}（{build}）"),
-        (true, false) => format!("{name}（{build}）"),
-        _ => name.to_string(),
+    // 微软在 Win11 上一直没改 ProductName，还写着 Windows 10，
+    // 只能按 build 号把前缀纠正过来，版次（Enterprise LTSC 2024 等）原样保留。
+    let mut name = if product.is_empty() {
+        "Windows".to_string()
+    } else if number >= 22000 {
+        product.replacen("Windows 10", "Windows 11", 1)
+    } else {
+        product
+    };
+    // LTSC/IoT 的名字里已经带了年份，再拼 24H2 就是重复。
+    if !display.is_empty() && !name.contains("LTSC") && !name.contains(&display) {
+        name.push(' ');
+        name.push_str(&display);
+    }
+    let build_label = if ubr > 0 {
+        format!("{build}.{ubr}")
+    } else {
+        build
+    };
+    if build_label.is_empty() {
+        name
+    } else {
+        format!("{name}（{build_label}）")
     }
 }
 
