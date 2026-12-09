@@ -325,6 +325,8 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
         dns_bootstrap: settings.dns_bootstrap.clone(),
         block_aaaa: settings.block_aaaa,
         route_profile: settings.route_profile().to_string(),
+        rule_sets: settings.rule_sets.clone(),
+        rule_resolve: settings.rule_resolve.clone(),
         xray: if xray_ids.is_empty() {
             None
         } else {
@@ -349,6 +351,12 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
     tokio::fs::write(&config_path, yaml)
         .await
         .map_err(|error| format!("写入配置失败: {error}"))?;
+    // mihomo downloads every `rule-provider` into this directory; creating it up
+    // front keeps the first refresh from failing on a missing parent.
+    let ruleset_dir = runtime_dir.join("rulesets");
+    tokio::fs::create_dir_all(&ruleset_dir)
+        .await
+        .map_err(|error| format!("创建规则集目录失败: {error}"))?;
 
     state.push_log(
         &app,

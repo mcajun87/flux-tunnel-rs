@@ -147,6 +147,7 @@ async function init() {
   bindSubscriptions();
   bindRules();
   bindSettings();
+  bindRuleSets();
   bindLogs();
   bindModal();
   bindKeyboard();
@@ -410,6 +411,136 @@ function collectCoreMap() {
   return map;
 }
 
+/**
+ * Loyalsoldier/clash-rules behind jsDelivr. raw.githubusercontent.com and
+ * cdn.jsdelivr.net both fail from CN networks (TLS reset / EOF even through the
+ * proxied GLOBAL outbound), while fastly.jsdelivr.net answers in ~1s, so the
+ * fastly edge is the working default.
+ */
+const RULESET_PRESETS = [
+  { id: "direct", alias: "直连-白名单", url: "https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/direct.txt", behavior: "domain", policy: "DIRECT", interval_hours: 24, enabled: true },
+  { id: "proxy", alias: "代理-常用站点", url: "https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/proxy.txt", behavior: "domain", policy: "PROXY", interval_hours: 24, enabled: true },
+  { id: "reject", alias: "拦截-广告", url: "https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt", behavior: "domain", policy: "REJECT", interval_hours: 24, enabled: true },
+  { id: "gfw", alias: "GFW 列表", url: "https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/gfw.txt", behavior: "domain", policy: "PROXY", interval_hours: 24, enabled: false },
+  { id: "cncidr", alias: "国内 IP", url: "https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/cncidr.txt", behavior: "ipcidr", policy: "DIRECT", interval_hours: 24, enabled: true },
+  { id: "lancidr", alias: "局域网 IP", url: "https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/lancidr.txt", behavior: "ipcidr", policy: "DIRECT", interval_hours: 0, enabled: true },
+];
+
+function rulesetRows() {
+  if (!Array.isArray(app.ruleSetsEdit)) app.ruleSetsEdit = [];
+  return app.ruleSetsEdit;
+}
+
+function rulesetOptions(values, current) {
+  return values
+    .map((value) => `<option value="${value}"${value === current ? " selected" : ""}>${value}</option>`)
+    .join("");
+}
+
+function renderRuleSets() {
+  const box = $("#ruleset-table");
+  if (!box) return;
+  const rows = rulesetRows();
+  if (!rows.length) {
+    box.innerHTML = '<div class="ruleset-empty">还没有规则集，点「一键导入规则集」或「添加规则集」。</div>';
+    return;
+  }
+  box.innerHTML =
+    '<div class="ruleset-head"><span>别名</span><span>行为</span><span>策略</span><span>刷新(h)</span><span>规则文件地址</span><span>启用</span><span></span></div>' +
+    rows
+      .map(
+        (row, index) => `<div class="ruleset-row" data-index="${index}">
+        <input class="input text" data-key="alias" value="${escapeHtml(row.alias || "")}" placeholder="别名" />
+        <select class="select" data-key="behavior">${rulesetOptions(["domain", "ipcidr", "classical"], row.behavior || "domain")}</select>
+        <select class="select" data-key="policy">${rulesetOptions(["PROXY", "DIRECT", "REJECT"], row.policy || "PROXY")}</select>
+        <input class="input num" data-key="interval_hours" type="number" min="0" value="${Number(row.interval_hours) || 0}" />
+        <input class="input text" data-key="url" value="${escapeHtml(row.url || "")}" placeholder="https://…/rules.txt" />
+        <input type="checkbox" class="checkbox" data-key="enabled"${row.enabled ? " checked" : ""} />
+        <button type="button" class="ruleset-del" data-act="del" title="删除">×</button>
+      </div>`,
+      )
+      .join("");
+}
+
+function bindRuleSets() {
+  // Delegated on document: the settings page is re-rendered and the rows are
+  // rebuilt from scratch, so per-element binding would go stale after a save.
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!target || !target.closest) return;
+    if (target.closest("#ruleset-import")) {
+      const rows = rulesetRows();
+      const known = new Set(rows.map((row) => row.id));
+      for (const preset of RULESET_PRESETS) {
+        if (!known.has(preset.id)) rows.push({ ...preset });
+      }
+      renderRuleSets();
+      markSettingsDirty();
+      toast("已导入规则集，保存后生效", "success");
+      return;
+    }
+    if (target.closest("#ruleset-add")) {
+      const rows = rulesetRows();
+      rows.push({
+        id: `custom${rows.length + 1}-${Date.now().toString(36)}`,
+        alias: "自定义规则集",
+        url: "",
+        behavior: "domain",
+        policy: "PROXY",
+        interval_hours: 24,
+        enabled: false,
+      });
+      renderRuleSets();
+      markSettingsDirty();
+      return;
+    }
+    const del = target.closest("[data-act='del']");
+    if (del && target.closest("#ruleset-table")) {
+      const index = Number(del.closest(".ruleset-row")?.dataset.index);
+      if (!Number.isInteger(index)) return;
+      rulesetRows().splice(index, 1);
+      renderRuleSets();
+      markSettingsDirty();
+    }
+  });
+  document.addEventListener("input", (event) => {
+    if (event.target?.closest?.("#ruleset-table")) syncRuleSetsFromDom();
+  });
+  document.addEventListener("change", (event) => {
+    if (event.target?.closest?.("#ruleset-table")) syncRuleSetsFromDom();
+  });
+}
+
+/** Mirror every edit back into the model so a later save never loses a keystroke. */
+function syncRuleSetsFromDom() {
+  const rows = rulesetRows();
+  $$("#ruleset-table .ruleset-row").forEach((element) => {
+    const index = Number(element.dataset.index);
+    const row = rows[index];
+    if (!row) return;
+    element.querySelectorAll("[data-key]").forEach((field) => {
+      const key = field.dataset.key;
+      if (key === "enabled") row.enabled = field.checked;
+      else if (key === "interval_hours") row.interval_hours = Math.max(0, Number(field.value) || 0);
+      else row[key] = field.value;
+    });
+  });
+  markSettingsDirty();
+}
+
+function collectRuleSets() {
+  syncRuleSetsFromDom();
+  return rulesetRows().map((row, index) => ({
+    id: row.id || `set${index + 1}`,
+    alias: (row.alias || "").trim(),
+    url: (row.url || "").trim(),
+    behavior: row.behavior || "domain",
+    policy: row.policy || "PROXY",
+    interval_hours: Math.max(0, Number(row.interval_hours) || 0),
+    enabled: !!row.enabled,
+  }));
+}
+
 function renderSettings() {
   if (!app.state || app.settingsDirty) return;
   const s = app.state.settings;
@@ -451,6 +582,9 @@ function renderSettings() {
   $("#set-speed-url").value = s.speed_test_url || "";
   $("#set-dns-hosts").value = (s.dns_hosts || []).join("\n");
   $("#set-proxy-bypass").value = s.proxy_bypass || "";
+  $("#set-rule-resolve").value = s.rule_resolve || "ipifnonmatch";
+  app.ruleSetsEdit = (s.rule_sets || []).map((set) => ({ ...set }));
+  renderRuleSets();
   renderCoreMap(s);
   $("#settings-hint").textContent = "修改后点击保存。";
   refreshSysProxyState();
@@ -1482,7 +1616,7 @@ function markSettingsDirty() {
 
 function bindSettings() {
   $$(
-    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-tun,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
+    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-tun,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-rule-resolve,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
   ).forEach((element) => {
     element.addEventListener("input", markSettingsDirty);
     element.addEventListener("change", markSettingsDirty);
@@ -1515,6 +1649,8 @@ function bindSettings() {
       presolve_mode: $("#set-presolve-mode").value,
       outbound_presolve: $("#set-presolve-mode").value === "hosts",
       route_profile: $("#set-route-profile").value,
+      rule_resolve: $("#set-rule-resolve").value,
+      rule_sets: collectRuleSets(),
       system_proxy_mode: $("#set-system-proxy-mode").value,
       crash_dump: $("#set-crash-dump").checked,
       smart_select: $("#set-smart-select").value,

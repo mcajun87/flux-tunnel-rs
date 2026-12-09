@@ -1633,6 +1633,8 @@ pub async fn export_config(state: State<'_, AppState>) -> Result<String, String>
         dns_bootstrap: settings.dns_bootstrap.clone(),
         block_aaaa: settings.block_aaaa,
         route_profile: settings.route_profile().to_string(),
+        rule_sets: settings.rule_sets.clone(),
+        rule_resolve: settings.rule_resolve.clone(),
         // The exported file is meant for other clients: Xray nodes are exported
         // as plain Clash proxies so the profile stays self-contained.
         xray: None,

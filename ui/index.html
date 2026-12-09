@@ -477,6 +477,18 @@
                   </div>
                   <textarea class="textarea" id="set-proxy-bypass" rows="3" placeholder="留空使用内置局域网例外"></textarea>
                 </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">IP 规则解析策略</div>
+                    <div class="setting-desc">按需解析 = 域名先解析再匹配 IP 规则；不解析 = 域名直接跳过 IP 规则（对应 v2rayN 的 AsIs / IPOnDemand）</div>
+                  </div>
+                  <div class="setting-ctrl">
+                    <select class="select" id="set-rule-resolve">
+                      <option value="ipifnonmatch">按需解析（IPIfNonMatch）</option>
+                      <option value="asis">不解析（AsIs / IPOnDemand）</option>
+                    </select>
+                  </div>
+                </div>
               </div>
               <div class="setting-group card">
                 <div class="group-head"><h4>外观与启动</h4><p>界面、开机与订阅节奏</p></div>
@@ -702,6 +714,17 @@
                   <div class="setting-ctrl"><button class="btn ghost small" id="about-data-btn">打开</button></div>
                 </div>
               </div>
+              </div>
+              <div class="setting-group card ruleset-card">
+                <div class="group-head"><h4>规则集</h4><p>规则集管理</p></div>
+                <div class="ruleset-bar">
+                  <div class="ruleset-desc">远程规则文件交给 mihomo 自己下载并定期刷新，匹配顺序在手写规则之后、分流策略之前</div>
+                  <div class="ruleset-toolbar">
+                    <button type="button" class="btn ghost" id="ruleset-import">一键导入规则集</button>
+                    <button type="button" class="btn ghost" id="ruleset-add">添加规则集</button>
+                  </div>
+                </div>
+                <div class="ruleset-table" id="ruleset-table"></div>
               </div>
             </div>
             <div class="save-bar">

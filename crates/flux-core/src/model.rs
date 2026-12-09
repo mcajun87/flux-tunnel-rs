@@ -146,6 +146,23 @@ impl Subscription {
     }
 }
 
+/// One remote rule set, rendered into mihomo's `rule-providers` section.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct RuleSet {
+    /// Stable key used both in `rule-providers` and in the `RULE-SET` rule.
+    pub id: String,
+    pub alias: String,
+    pub url: String,
+    /// `domain` | `ipcidr` | `classical`
+    pub behavior: String,
+    /// `PROXY` | `DIRECT` | `REJECT`
+    pub policy: String,
+    /// Refresh period in hours; 0 keeps the downloaded copy forever.
+    pub interval_hours: u32,
+    pub enabled: bool,
+}
+
 /// Persistent application settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -229,6 +246,11 @@ pub struct Settings {
     // ---- Routing preset (v2rayN style "路由设置") ----
     /// `bypass` (V4-绕过大陆/Whitelist) | `blacklist` (V4-黑名单) | `global`
     pub route_profile: String,
+    /// Remote rule sets rendered as mihomo `rule-providers` + `RULE-SET` rules.
+    pub rule_sets: Vec<RuleSet>,
+    /// `ipifnonmatch` (resolve on demand) | `asis` (never resolve, i.e. every
+    /// ipcidr rule carries `no-resolve`)
+    pub rule_resolve: String,
 
     // ---- System proxy mode (v2rayN style "系统代理设置") ----
     /// `off` | `auto` | `unchanged`
@@ -280,6 +302,8 @@ impl Default for Settings {
             speed_test_url: "https://cachefly.cachefly.net/10mb.test".to_string(),
             presolve_mode: "off".to_string(),
             route_profile: "bypass".to_string(),
+            rule_sets: Vec::new(),
+            rule_resolve: "ipifnonmatch".to_string(),
             system_proxy_mode: "off".to_string(),
             crash_dump: false,
             outbound_presolve: false,

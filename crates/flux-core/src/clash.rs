@@ -1,4 +1,4 @@
-use crate::model::Node;
+use crate::model::{Node, RuleSet};
 use crate::util::{sanitize_name, truncate_chars};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -41,6 +41,11 @@ pub struct EngineOptions {
     pub block_aaaa: bool,
     /// `bypass` | `blacklist` | `global`; see `generate_rules`.
     pub route_profile: String,
+    /// Remote rule sets, rendered into `rule-providers` and referenced by
+    /// `RULE-SET` rules ahead of the user's own rules.
+    pub rule_sets: Vec<RuleSet>,
+    /// `ipifnonmatch` | `asis`; `asis` appends `no-resolve` to ipcidr rules.
+    pub rule_resolve: String,
     pub xray: Option<XrayUpstream>,
 }
 
@@ -64,6 +69,8 @@ impl Default for EngineOptions {
             dns_bootstrap: String::new(),
             block_aaaa: false,
             route_profile: "bypass".to_string(),
+            rule_sets: Vec::new(),
+            rule_resolve: "ipifnonmatch".to_string(),
             xray: None,
         }
     }
@@ -252,7 +259,13 @@ pub fn build_engine_config(
         }]),
     );
 
-    let rules = generate_rules(opts, group_proxies.len() > 1);
+    let has_proxy = group_proxies.len() > 1;
+    let proxy_target = if has_proxy { PROXY_GROUP } else { "DIRECT" };
+    let (providers, _) = rule_provider_section(opts, proxy_target);
+    if !providers.is_empty() {
+        config.insert("rule-providers".to_string(), Value::Object(providers));
+    }
+    let rules = generate_rules(opts, has_proxy);
     config.insert("rules".to_string(), json!(rules));
 
     (Value::Object(config), mapping)
@@ -297,6 +310,87 @@ fn push_custom_rules(rules: &mut Vec<String>, custom: &[String]) {
     }
 }
 
+/// Normalize one rule set into something mihomo accepts. Returns `None` for
+/// disabled entries and for anything that is not an http(s) URL, so a half
+/// filled table in the UI can never stop the engine from starting.
+fn active_rule_sets(opts: &EngineOptions) -> Vec<(String, &RuleSet)> {
+    let mut used = std::collections::HashSet::new();
+    let mut sets = Vec::new();
+    for set in &opts.rule_sets {
+        if !set.enabled {
+            continue;
+        }
+        let url = set.url.trim();
+        if !(url.starts_with("http://") || url.starts_with("https://")) {
+            continue;
+        }
+        let base: String = set
+            .id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        let base = if base.is_empty() { "ruleset".to_string() } else { base };
+        let mut key = format!("rs_{base}");
+        let mut index = 1;
+        while used.contains(&key) {
+            index += 1;
+            key = format!("rs_{base}{index}");
+        }
+        used.insert(key.clone());
+        sets.push((key, set));
+    }
+    sets
+}
+
+fn rule_set_behavior(behavior: &str) -> &'static str {
+    match behavior.trim().to_ascii_lowercase().as_str() {
+        "ipcidr" => "ipcidr",
+        "classical" => "classical",
+        _ => "domain",
+    }
+}
+
+fn rule_set_policy<'a>(policy: &'a str, proxy_target: &'a str) -> &'a str {
+    match policy.trim().to_ascii_uppercase().as_str() {
+        "DIRECT" => "DIRECT",
+        "REJECT" => "REJECT",
+        _ => proxy_target,
+    }
+}
+
+/// `rule-providers` section plus the matching `RULE-SET` rules. Remote sets are
+/// downloaded by mihomo itself into `rulesets/` next to the runtime config.
+fn rule_provider_section(
+    opts: &EngineOptions,
+    proxy_target: &str,
+) -> (Map<String, Value>, Vec<String>) {
+    let mut providers = Map::new();
+    let mut rules = Vec::new();
+    for (key, set) in active_rule_sets(opts) {
+        let behavior = rule_set_behavior(&set.behavior);
+        let mut entry = Map::new();
+        entry.insert("type".to_string(), json!("http"));
+        entry.insert("behavior".to_string(), json!(behavior));
+        entry.insert("url".to_string(), json!(set.url.trim()));
+        entry.insert("path".to_string(), json!(format!("./rulesets/{key}.txt")));
+        if set.interval_hours > 0 {
+            entry.insert(
+                "interval".to_string(),
+                json!(u64::from(set.interval_hours) * 3600),
+            );
+        }
+        providers.insert(key.clone(), Value::Object(entry));
+        let policy = rule_set_policy(&set.policy, proxy_target);
+        let no_resolve = opts.rule_resolve == "asis" && behavior == "ipcidr";
+        if no_resolve {
+            rules.push(format!("RULE-SET,{key},{policy},no-resolve"));
+        } else {
+            rules.push(format!("RULE-SET,{key},{policy}"));
+        }
+    }
+    (providers, rules)
+}
+
 /// Build the rule list for one of the v2rayN routing presets.
 ///
 /// * `bypass` — V4-绕过大陆 (Whitelist): everything except CN goes through the
@@ -304,21 +398,29 @@ fn push_custom_rules(rules: &mut Vec<String>, custom: &[String]) {
 /// * `blacklist` — V4-黑名单: only the listed domains are proxied, the rest is
 ///   direct, so no `GEOIP,CN,DIRECT` is emitted.
 /// * `global` — V4-全局: everything through the proxy except LAN/loopback.
+///
+/// Order is LAN/loopback → user rules → rule sets → probe exceptions → preset
+/// tail, so a hand written rule always wins over an imported set.
 fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
     let mut rules = local_rules();
     let proxy_target = if has_proxy { PROXY_GROUP } else { "DIRECT" };
+    let (_, set_rules) = rule_provider_section(opts, proxy_target);
     match opts.route_profile.as_str() {
         "global" => {
+            push_custom_rules(&mut rules, &opts.custom_rules);
+            rules.extend(set_rules);
             rules.push(format!("MATCH,{proxy_target}"));
             return rules;
         }
         "blacklist" => {
             push_custom_rules(&mut rules, &opts.custom_rules);
+            rules.extend(set_rules);
             rules.extend(probe_rules());
             rules.push(format!("MATCH,{proxy_target}"));
         }
         _ => {
             push_custom_rules(&mut rules, &opts.custom_rules);
+            rules.extend(set_rules);
             rules.extend(probe_rules());
             rules.push("GEOIP,CN,DIRECT".to_string());
             rules.push(format!("MATCH,{proxy_target}"));

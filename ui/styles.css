@@ -2531,3 +2531,119 @@ body[data-theme="light"] .node-row .node-speed.fast {
 body[data-theme="dark"] .node-row .node-speed.fast {
   color: #4ade80;
 }
+
+/* ---- rule sets (v2rayN 路由设置) ---- */
+.ruleset-card {
+  grid-column: 1 / -1;
+}
+.ruleset-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 2px 0 12px;
+  flex-wrap: wrap;
+}
+.ruleset-desc {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  max-width: 640px;
+}
+.ruleset-toolbar {
+  display: flex;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+.ruleset-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ruleset-head,
+.ruleset-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.ruleset-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  padding: 0 2px;
+  white-space: nowrap;
+}
+/* column sizing shared by head and rows: alias and url flex, the rest fixed */
+.ruleset-head > *,
+.ruleset-row > * {
+  min-width: 0;
+}
+.ruleset-head > *:nth-child(1),
+.ruleset-row > *:nth-child(1) {
+  flex: 1 1 130px;
+}
+.ruleset-head > *:nth-child(2),
+.ruleset-row > *:nth-child(2),
+.ruleset-head > *:nth-child(3),
+.ruleset-row > *:nth-child(3) {
+  flex: 0 0 92px;
+  width: 92px;
+}
+.ruleset-head > *:nth-child(4),
+.ruleset-row > *:nth-child(4) {
+  flex: 0 0 64px;
+  width: 64px;
+}
+.ruleset-head > *:nth-child(5),
+.ruleset-row > *:nth-child(5) {
+  flex: 2.2 1 200px;
+}
+.ruleset-head > *:nth-child(6),
+.ruleset-row > *:nth-child(6) {
+  flex: 0 0 44px;
+  width: 44px;
+  text-align: center;
+}
+.ruleset-head > *:nth-child(7),
+.ruleset-row > *:nth-child(7) {
+  flex: 0 0 26px;
+  width: 26px;
+}
+.ruleset-row .input,
+.ruleset-row .select {
+  height: 32px;
+  min-width: 0;
+  font-size: 12px;
+}
+.ruleset-row .input {
+  width: 100%;
+}
+.ruleset-row .select {
+  padding-left: 6px;
+  padding-right: 4px;
+}
+.ruleset-row .checkbox {
+  justify-self: center;
+}
+.ruleset-del {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.ruleset-del:hover {
+  background: color-mix(in srgb, var(--danger, #dc2626) 12%, transparent);
+  color: var(--danger, #dc2626);
+}
+.ruleset-empty {
+  font-size: 12px;
+  color: var(--text-dim);
+  padding: 8px 2px;
+}
