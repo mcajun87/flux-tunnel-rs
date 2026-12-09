@@ -220,6 +220,13 @@ pub struct Settings {
     pub dns_hosts: Vec<String>,
     /// Answer no AAAA records; keeps IPv4-only nodes from timing out on IPv6.
     pub block_aaaa: bool,
+    /// Hand out fake IPs to TUN traffic so the rule engine can match domains;
+    /// only takes effect while TUN mode is on.
+    pub fake_ip: bool,
+    /// CIDR the fake addresses are taken from.
+    pub fake_ip_range: String,
+    /// Domains that must resolve for real, one pattern per line (`*.lan`).
+    pub fake_ip_filter: Vec<String>,
 
     // ---- System proxy (v2rayN style "系统代理设置") ----
     /// ProxyOverride list; empty means the built-in local ranges.
@@ -297,6 +304,13 @@ impl Default for Settings {
             dns_bootstrap: "119.29.29.29".to_string(),
             dns_hosts: Vec::new(),
             block_aaaa: true,
+            fake_ip: true,
+            fake_ip_range: "198.18.0.1/16".to_string(),
+            fake_ip_filter: vec![
+                "*.lan".to_string(),
+                "*.local".to_string(),
+                "localhost.ptlogin2.qq.com".to_string(),
+            ],
             proxy_bypass: String::new(),
             smart_select: "latency".to_string(),
             speed_test_url: "https://cachefly.cachefly.net/10mb.test".to_string(),

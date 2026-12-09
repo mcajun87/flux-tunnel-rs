@@ -39,6 +39,11 @@ pub struct EngineOptions {
     pub dns_bootstrap: String,
     /// Answer no AAAA records.
     pub block_aaaa: bool,
+    /// Fake-IP answers, only honoured while `tun_enable` is set.
+    pub fake_ip: bool,
+    pub fake_ip_range: String,
+    /// Domains that must keep resolving for real.
+    pub fake_ip_filter: Vec<String>,
     /// `bypass` | `blacklist` | `global`; see `generate_rules`.
     pub route_profile: String,
     /// Remote rule sets, rendered into `rule-providers` and referenced by
@@ -68,6 +73,9 @@ impl Default for EngineOptions {
             dns_remote: String::new(),
             dns_bootstrap: String::new(),
             block_aaaa: false,
+            fake_ip: true,
+            fake_ip_range: "198.18.0.1/16".to_string(),
+            fake_ip_filter: Vec::new(),
             route_profile: "bypass".to_string(),
             rule_sets: Vec::new(),
             rule_resolve: "ipifnonmatch".to_string(),
@@ -209,10 +217,24 @@ pub fn build_engine_config(
     if !hosts.is_empty() {
         dns["hosts"] = Value::Object(hosts);
     }
-    if opts.tun_enable {
+    if opts.tun_enable && opts.fake_ip {
+        let range = opts.fake_ip_range.trim();
         dns["enhanced-mode"] = json!("fake-ip");
-        dns["fake-ip-range"] = json!("198.18.0.1/16");
-        dns["fake-ip-filter"] = json!(["*.lan", "*.local", "localhost.ptlogin2.qq.com"]);
+        dns["fake-ip-range"] = json!(if range.is_empty() { "198.18.0.1/16" } else { range });
+        // Keep the built-in LAN/local bypasses even when the user edits the
+        // list, otherwise router pages stop resolving inside TUN mode.
+        let mut filter = vec![
+            "*.lan".to_string(),
+            "*.local".to_string(),
+            "localhost.ptlogin2.qq.com".to_string(),
+        ];
+        for entry in &opts.fake_ip_filter {
+            let entry = entry.trim();
+            if !entry.is_empty() && !filter.iter().any(|known| known == entry) {
+                filter.push(entry.to_string());
+            }
+        }
+        dns["fake-ip-filter"] = json!(filter);
     }
     config.insert("dns".to_string(), dns);
 

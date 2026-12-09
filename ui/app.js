@@ -569,6 +569,12 @@ function renderSettings() {
   $("#set-dns-remote").value = s.dns_remote || "";
   $("#set-dns-bootstrap").value = s.dns_bootstrap || "";
   $("#set-block-aaaa").checked = s.block_aaaa !== false;
+  // Older stores have no fake-ip fields at all: keep the engine defaults.
+  $("#set-fake-ip").checked = s.fake_ip !== false;
+  $("#set-fake-ip-range").value = s.fake_ip_range || "198.18.0.1/16";
+  $("#set-fake-ip-filter").value = (s.fake_ip_filter || [])
+    .filter((item) => !["*.lan", "*.local", "localhost.ptlogin2.qq.com"].includes(item))
+    .join("\n");
   // Older stores only carry the boolean, so map it onto the three-state select.
   $("#set-presolve-mode").value = s.presolve_mode
     ? s.presolve_mode
@@ -1616,7 +1622,7 @@ function markSettingsDirty() {
 
 function bindSettings() {
   $$(
-    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-tun,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-rule-resolve,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
+    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-tun,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-fake-ip,#set-fake-ip-range,#set-fake-ip-filter,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-rule-resolve,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
   ).forEach((element) => {
     element.addEventListener("input", markSettingsDirty);
     element.addEventListener("change", markSettingsDirty);
@@ -1646,6 +1652,12 @@ function bindSettings() {
         .map((item) => item.trim())
         .filter(Boolean),
       block_aaaa: $("#set-block-aaaa").checked,
+      fake_ip: $("#set-fake-ip").checked,
+      fake_ip_range: $("#set-fake-ip-range").value.trim(),
+      fake_ip_filter: $("#set-fake-ip-filter")
+        .value.split("\n")
+        .map((item) => item.trim())
+        .filter(Boolean),
       presolve_mode: $("#set-presolve-mode").value,
       outbound_presolve: $("#set-presolve-mode").value === "hosts",
       route_profile: $("#set-route-profile").value,

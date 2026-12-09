@@ -1340,6 +1340,9 @@ pub async fn update_settings(
             || old.dns_bootstrap != next.dns_bootstrap
             || old.dns_hosts != next.dns_hosts
             || old.block_aaaa != next.block_aaaa
+            || old.fake_ip != next.fake_ip
+            || old.fake_ip_range != next.fake_ip_range
+            || old.fake_ip_filter != next.fake_ip_filter
             || old.outbound_presolve != next.outbound_presolve
             || old.presolve_mode != next.presolve_mode
             || old.route_profile != next.route_profile
@@ -1632,6 +1635,9 @@ pub async fn export_config(state: State<'_, AppState>) -> Result<String, String>
         dns_remote: settings.dns_remote.clone(),
         dns_bootstrap: settings.dns_bootstrap.clone(),
         block_aaaa: settings.block_aaaa,
+        fake_ip: settings.fake_ip,
+        fake_ip_range: settings.fake_ip_range.clone(),
+        fake_ip_filter: settings.fake_ip_filter.clone(),
         route_profile: settings.route_profile().to_string(),
         rule_sets: settings.rule_sets.clone(),
         rule_resolve: settings.rule_resolve.clone(),
