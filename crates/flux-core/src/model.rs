@@ -163,6 +163,35 @@ pub struct RuleSet {
     pub enabled: bool,
 }
 
+/// One row of the structured custom rule table (the v2rayN routing editor
+/// keeps a table instead of a free text blob).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct RuleRow {
+    /// `DOMAIN-SUFFIX` | `DOMAIN` | `DOMAIN-KEYWORD` | `IP-CIDR` | `IP-CIDR6`
+    /// | `GEOIP` | `PROCESS-NAME` | `RAW`
+    pub kind: String,
+    /// Domain / CIDR / region / process name; `RAW` keeps the whole rule line.
+    pub value: String,
+    /// `PROXY` | `DIRECT` | `REJECT`
+    pub policy: String,
+    /// Free text remark; never reaches mihomo.
+    pub note: String,
+    pub enabled: bool,
+}
+
+impl Default for RuleRow {
+    fn default() -> Self {
+        Self {
+            kind: "DOMAIN-SUFFIX".to_string(),
+            value: String::new(),
+            policy: "PROXY".to_string(),
+            note: String::new(),
+            enabled: true,
+        }
+    }
+}
+
 /// Persistent application settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -185,6 +214,9 @@ pub struct Settings {
     /// Explicit engine binary path; empty means auto-detect.
     pub engine_path: String,
     pub custom_rules: Vec<String>,
+    /// Structured counterpart of [`Self::custom_rules`]; rows take precedence
+    /// and are rendered by `clash::push_rule_rows`.
+    pub custom_rule_rows: Vec<RuleRow>,
     pub test_url: String,
     pub test_timeout_ms: u64,
     pub test_concurrency: usize,
@@ -293,6 +325,7 @@ impl Default for Settings {
             close_to_tray: true,
             engine_path: String::new(),
             custom_rules: Vec::new(),
+            custom_rule_rows: Vec::new(),
             test_url: "https://www.gstatic.com/generate_204".to_string(),
             test_timeout_ms: 5000,
             test_concurrency: 32,

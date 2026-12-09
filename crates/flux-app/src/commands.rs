@@ -1335,6 +1335,7 @@ pub async fn update_settings(
             || old.ipv6 != next.ipv6
             || old.dns_servers != next.dns_servers
             || old.custom_rules != next.custom_rules
+        || old.custom_rule_rows != next.custom_rule_rows
             || old.max_engine_nodes != next.max_engine_nodes
             || old.engine_path != next.engine_path
             || old.log_level != next.log_level
@@ -1712,15 +1713,21 @@ pub async fn xray_info(app: AppHandle, state: State<'_, AppState>) -> Result<Val
 
 #[tauri::command]
 pub async fn route_profiles(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
-    let (rule_sets, custom_rules, block_ads) = {
+    let (rule_sets, custom_rules, rule_rows, block_ads) = {
         let store = state.store.read().await;
         (
             store.settings.rule_sets.clone(),
             store.settings.custom_rules.clone(),
+            store.settings.custom_rule_rows.clone(),
             store.settings.block_ads,
         )
     };
-    Ok(flux_core::clash::route_profile_counts(&rule_sets, &custom_rules, block_ads)
+    Ok(flux_core::clash::route_profile_counts(
+        &rule_sets,
+        &custom_rules,
+        &rule_rows,
+        block_ads,
+    )
         .into_iter()
         .map(|(profile, count)| json!({ "profile": profile, "count": count }))
         .collect())
@@ -1744,6 +1751,7 @@ pub async fn export_config(state: State<'_, AppState>) -> Result<String, String>
         ipv6: settings.ipv6,
         dns_servers: settings.dns_servers.clone(),
         custom_rules: settings.custom_rules.clone(),
+        rule_rows: settings.custom_rule_rows.clone(),
         max_nodes: settings.max_engine_nodes,
         dns_hosts: settings.dns_hosts.clone(),
         dns_direct: settings.dns_direct.clone(),

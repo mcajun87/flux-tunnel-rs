@@ -353,14 +353,165 @@ function renderSubscriptions() {
     .join("");
 }
 
+const RULE_KINDS = [
+  ["DOMAIN-SUFFIX", "域名后缀"],
+  ["DOMAIN", "域名"],
+  ["DOMAIN-KEYWORD", "域名关键词"],
+  ["IP-CIDR", "IP 网段"],
+  ["IP-CIDR6", "IPv6 网段"],
+  ["GEOIP", "GEOIP 地区"],
+  ["PROCESS-NAME", "进程名"],
+  ["RAW", "原始规则"],
+];
+const RULE_POLICIES = ["PROXY", "DIRECT", "REJECT"];
+
+function ruleRowId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+/// 把旧的裸文本行翻译成一行规则表；认不出的写法整行塞进 RAW，保存时原样回写。
+function parseRuleLine(line) {
+  const parts = line.split(",").map((part) => part.trim());
+  const kind = (parts[0] || "").toUpperCase();
+  const known = RULE_KINDS.some(([key]) => key === kind) && kind !== "RAW";
+  if (!known || !parts[1]) {
+    return { id: ruleRowId(), kind: "RAW", value: line, policy: "PROXY", note: "", enabled: true };
+  }
+  return {
+    id: ruleRowId(),
+    kind,
+    value: parts[1],
+    policy: RULE_POLICIES.includes((parts[2] || "").toUpperCase()) ? parts[2].toUpperCase() : "PROXY",
+    note: "",
+    enabled: true,
+  };
+}
+
+function loadRuleRows(settings) {
+  const rows = (settings?.custom_rule_rows || []).map((row) => ({
+    id: ruleRowId(),
+    kind: RULE_KINDS.some(([key]) => key === (row.kind || "").toUpperCase()) ? row.kind.toUpperCase() : "DOMAIN-SUFFIX",
+    value: row.value || "",
+    policy: RULE_POLICIES.includes((row.policy || "").toUpperCase()) ? row.policy.toUpperCase() : "PROXY",
+    note: row.note || "",
+    enabled: row.enabled !== false,
+  }));
+  if (rows.length === 0) {
+    return (settings?.custom_rules || []).map(parseRuleLine);
+  }
+  return rows;
+}
+
+function ruleRowLine(row) {
+  if (row.kind === "RAW") return row.value.trim();
+  return `${row.kind},${row.value.trim()},${row.policy}`;
+}
+
+function renderRuleTable() {
+  const table = $("#rule-table");
+  if (!table) return;
+  if (!app.ruleRows) app.ruleRows = loadRuleRows(app.state?.settings);
+  table.innerHTML = "";
+  if (app.ruleRows.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "rule-empty";
+    empty.textContent = "还没有自定义规则。点右上角「添加规则」新建一条。";
+    table.append(empty);
+    return;
+  }
+  const head = document.createElement("div");
+  head.className = "rule-grid rule-head";
+  head.innerHTML = "<span>#</span><span>类型</span><span>内容</span><span>出站</span><span>备注</span><span>启用</span><span></span>";
+  table.append(head);
+  app.ruleRows.forEach((row, index) => {
+    const line = document.createElement("div");
+    line.className = `rule-grid rule-row${row.enabled ? "" : " off"}`;
+    line.dataset.id = row.id;
+    const options = RULE_KINDS.map(
+      ([key, label]) => `<option value="${key}"${key === row.kind ? " selected" : ""}>${label}</option>`,
+    ).join("");
+    const policyOptions = RULE_POLICIES.map(
+      (key) => `<option value="${key}"${key === row.policy ? " selected" : ""}>${key === "PROXY" ? "代理" : key === "DIRECT" ? "直连" : "拒绝"}</option>`,
+    ).join("");
+    line.innerHTML = `
+      <span class="rule-idx">${index + 1}</span>
+      <select class="select rule-kind">${options}</select>
+      <input class="input rule-value" spellcheck="false" placeholder="${row.kind === "IP-CIDR" || row.kind === "IP-CIDR6" ? "1.2.3.0/24" : row.kind === "RAW" ? "DOMAIN-SUFFIX,example.com,PROXY" : "example.com"}" value="${escapeHtml(row.value)}">
+      <select class="select rule-policy">${policyOptions}</select>
+      <input class="input rule-note" placeholder="仅本地备注" value="${escapeHtml(row.note)}">
+      <label class="rule-switch"><input type="checkbox" ${row.enabled ? "checked" : ""}><span></span></label>
+      <span class="rule-actions">
+        <button class="icon-btn rule-up" title="上移"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+        <button class="icon-btn rule-down" title="下移"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>
+        <button class="icon-btn rule-del" title="删除"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </span>`;
+    table.append(line);
+  });
+}
+
+function ruleRowById(id) {
+  return (app.ruleRows || []).find((row) => row.id === id);
+}
+
+function bindRuleTable() {
+  const table = $("#rule-table");
+  if (!table) return;
+  table.addEventListener("click", (event) => {
+    const row = event.target.closest(".rule-row");
+    if (!row) return;
+    const item = ruleRowById(row.dataset.id);
+    if (!item) return;
+    if (event.target.closest(".rule-up") || event.target.closest(".rule-down")) {
+      const index = app.ruleRows.indexOf(item);
+      const target = index + (event.target.closest(".rule-up") ? -1 : 1);
+      if (target < 0 || target >= app.ruleRows.length) return;
+      app.ruleRows.splice(index, 1);
+      app.ruleRows.splice(target, 0, item);
+      renderRuleTable();
+      return;
+    }
+    if (event.target.closest(".rule-del")) {
+      app.ruleRows = app.ruleRows.filter((row) => row.id !== item.id);
+      renderRuleTable();
+    }
+  });
+  table.addEventListener("change", (event) => {
+    const row = event.target.closest(".rule-row");
+    if (!row) return;
+    const item = ruleRowById(row.dataset.id);
+    if (!item) return;
+    if (event.target.classList.contains("rule-switch-check")) return;
+    if (event.target.closest(".rule-switch")) {
+      item.enabled = event.target.checked;
+      row.classList.toggle("off", !item.enabled);
+      return;
+    }
+    if (event.target.classList.contains("rule-kind")) {
+      item.kind = event.target.value;
+      renderRuleTable();
+    } else if (event.target.classList.contains("rule-policy")) {
+      item.policy = event.target.value;
+    }
+  });
+  table.addEventListener("input", (event) => {
+    const row = event.target.closest(".rule-row");
+    if (!row) return;
+    const item = ruleRowById(row.dataset.id);
+    if (!item) return;
+    if (event.target.classList.contains("rule-value")) item.value = event.target.value;
+    if (event.target.classList.contains("rule-note")) item.note = event.target.value;
+  });
+}
+
 function renderRules() {
   const mode = app.state?.settings?.mode || "rule";
   $$("#rule-mode-grid .mode-card").forEach((card) => {
     card.classList.toggle("active", card.dataset.mode === mode);
   });
   if (!app.settingsDirty) {
-    $("#custom-rules").value = (app.state?.settings?.custom_rules || []).join("\n");
+    app.ruleRows = loadRuleRows(app.state?.settings);
   }
+  renderRuleTable();
 }
 
 const CORE_PROTOCOLS = [
@@ -1807,6 +1958,7 @@ function openAddSubscription() {
 /* ------------------------------------------------------------------ */
 
 function bindRules() {
+  bindRuleTable();
   $$("#rule-mode-grid .mode-card").forEach((card) => {
     card.addEventListener("click", async () => {
       try {
@@ -1820,18 +1972,29 @@ function bindRules() {
       }
     });
   });
+  $("#rule-add").addEventListener("click", () => {
+    if (!app.ruleRows) app.ruleRows = loadRuleRows(app.state?.settings);
+    app.ruleRows.push({ id: ruleRowId(), kind: "DOMAIN-SUFFIX", value: "", policy: "PROXY", note: "", enabled: true });
+    renderRuleTable();
+  });
   $("#save-rules").addEventListener("click", async () => {
     if (!app.state) return;
-    const rules = $("#custom-rules")
-      .value.split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean);
+    const rows = (app.ruleRows || []).filter((row) => row.value.trim());
+    const bad = rows.find((row) => row.kind !== "RAW" && (row.value.includes(",") || (row.kind.startsWith("IP-CIDR") && !row.value.includes("/"))));
+    if (bad) {
+      toast(bad.kind.startsWith("IP-CIDR") ? "IP 网段要写成 1.2.3.0/24 这种带掩码的形式" : "规则内容里不能有英文逗号", "error");
+      return;
+    }
+    const custom = rows.map(ruleRowLine);
+    const customRuleRows = rows.map(({ kind, value, policy, note, enabled }) => ({ kind, value: value.trim(), policy, note, enabled }));
     try {
       const result = await invoke("update_settings", {
-        settings: { ...app.state.settings, custom_rules: rules },
+        settings: { ...app.state.settings, custom_rules: [], custom_rule_rows: customRuleRows },
       });
-      app.state.settings.custom_rules = rules;
-      toast("规则已保存", "success");
+      app.state.settings.custom_rules = [];
+      app.state.settings.custom_rule_rows = customRuleRows;
+      app.settingsDirty = false;
+      toast(`规则已保存（${custom.length} 条）`, "success");
       if (result.restart_required) $("#restart-banner").classList.remove("hidden");
     } catch (error) {
       toast(String(error), "error");

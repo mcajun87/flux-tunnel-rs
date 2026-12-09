@@ -2979,3 +2979,119 @@ body[data-theme="dark"] .node-row .node-speed.fast {
 .ruleset-extra-row.on .ruleset-extra-title {
   color: var(--accent);
 }
+
+/* 自定义规则表：替代原来的裸 textarea，按 v2rayN 的列结构排版 */
+.rule-table {
+  display: flex;
+  flex-direction: column;
+  margin-top: 10px;
+}
+
+.rule-grid {
+  display: grid;
+  grid-template-columns: 22px 122px minmax(0, 1fr) 84px 120px 42px 78px;
+  gap: 8px;
+  align-items: center;
+}
+
+.rule-head {
+  padding: 6px 2px;
+  font-size: 11px;
+  color: var(--muted-2);
+  border-bottom: 1px dashed var(--line, rgba(148, 163, 184, 0.26));
+}
+
+.rule-row {
+  padding: 7px 2px;
+  border-bottom: 1px dashed var(--line, rgba(148, 163, 184, 0.26));
+  font-size: 13px;
+}
+
+.rule-row.off {
+  opacity: 0.55;
+}
+
+.rule-idx {
+  font-size: 12px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.rule-row .select,
+.rule-row .input {
+  height: 30px;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 12.5px;
+}
+
+.rule-row .rule-value {
+  font-family: inherit;
+}
+
+.rule-empty {
+  padding: 14px 2px;
+  font-size: 13px;
+  color: var(--muted-2);
+}
+
+.rule-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.rule-actions .icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+
+.rule-actions .icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.rule-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rule-switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  margin: 0;
+}
+
+.rule-switch span {
+  width: 32px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--track, rgba(148, 163, 184, 0.35));
+  position: relative;
+  transition: 0.15s;
+}
+
+.rule-switch span::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: 0.15s;
+}
+
+.rule-switch input:checked + span {
+  background: var(--accent, #2563eb);
+}
+
+.rule-switch input:checked + span::after {
+  transform: translateX(14px);
+}

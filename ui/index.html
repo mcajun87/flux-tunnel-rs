@@ -365,13 +365,16 @@
                   </span>
                   <div>
                     <div class="card-title">自定义规则</div>
-                    <div class="card-sub">每行一条 Clash 规则，例如 <code>DOMAIN-SUFFIX,openai.com,PROXY</code></div>
+                    <div class="card-sub">自上而下匹配，先加的优先；只保留 mihomo 真能执行的字段</div>
                   </div>
                 </div>
-                <button class="btn primary small" id="save-rules">保存规则</button>
+                <div class="head-actions">
+                  <button class="btn ghost small" id="rule-add">添加规则</button>
+                  <button class="btn primary small" id="save-rules">保存规则</button>
+                </div>
               </div>
-              <textarea id="custom-rules" class="textarea" spellcheck="false" placeholder="DOMAIN-SUFFIX,example.com,PROXY&#10;IP-CIDR,1.2.3.0/24,DIRECT,no-resolve"></textarea>
-              <div class="rule-note">保存后需要重启引擎才会生效。内置规则包含局域网直连、GEOIP CN 直连与 MATCH 兜底。</div>
+              <div class="rule-table" id="rule-table"></div>
+              <div class="rule-note">内置规则仍包含局域网直连、GEOIP CN 直连与 MATCH 兜底；自定义规则排在内置分流之后、兜底之前。保存后需要重启引擎才会生效。</div>
             </div>
           </section>
 

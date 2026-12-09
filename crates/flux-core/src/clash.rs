@@ -1,4 +1,4 @@
-use crate::model::{Node, RuleSet};
+use crate::model::{Node, RuleRow, RuleSet};
 use crate::util::{sanitize_name, truncate_chars};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -27,6 +27,8 @@ pub struct EngineOptions {
     pub ipv6: bool,
     pub dns_servers: Vec<String>,
     pub custom_rules: Vec<String>,
+    /// Structured custom rules; rendered ahead of the legacy text lines.
+    pub rule_rows: Vec<RuleRow>,
     /// 0 means every supported node.
     pub max_nodes: usize,
     /// `domain ip1 ip2` lines.
@@ -70,6 +72,7 @@ impl Default for EngineOptions {
             ipv6: false,
             dns_servers: vec!["223.5.5.5".to_string(), "119.29.29.29".to_string()],
             custom_rules: Vec::new(),
+            rule_rows: Vec::new(),
             max_nodes: 0,
             dns_hosts: Vec::new(),
             dns_direct: String::new(),
@@ -324,6 +327,52 @@ fn probe_rules() -> Vec<String> {
     ]
 }
 
+/// Render the structured custom rule table. Values are validated here because
+/// a half typed row must never reach mihomo: it refuses to start on a rule it
+/// cannot parse. `RAW` rows keep whatever the user typed (legacy escape hatch).
+fn push_rule_rows(rules: &mut Vec<String>, rows: &[RuleRow], no_resolve: bool) {
+    for row in rows.iter().filter(|row| row.enabled) {
+        let value = row.value.trim();
+        if value.is_empty() {
+            continue;
+        }
+        let kind = row.kind.trim().to_ascii_uppercase();
+        if kind == "RAW" {
+            if value.contains(',') && !value.starts_with('#') && !value.starts_with("//") {
+                rules.push(value.to_string());
+            }
+            continue;
+        }
+        let kind_ok = matches!(
+            kind.as_str(),
+            "DOMAIN-SUFFIX"
+                | "DOMAIN"
+                | "DOMAIN-KEYWORD"
+                | "IP-CIDR"
+                | "IP-CIDR6"
+                | "GEOIP"
+                | "PROCESS-NAME"
+        );
+        let policy = row.policy.trim().to_ascii_uppercase();
+        let policy_ok = matches!(policy.as_str(), "PROXY" | "DIRECT" | "REJECT");
+        // A comma inside the value would silently swallow the policy field.
+        if !kind_ok || !policy_ok || value.contains(',') {
+            continue;
+        }
+        let is_ip = matches!(kind.as_str(), "IP-CIDR" | "IP-CIDR6");
+        if is_ip {
+            if !value.contains('/') {
+                continue;
+            }
+            if no_resolve {
+                rules.push(format!("{kind},{value},{policy},no-resolve"));
+                continue;
+            }
+        }
+        rules.push(format!("{kind},{value},{policy}"));
+    }
+}
+
 /// Append user rules verbatim; garbage lines are skipped rather than handed to
 /// mihomo, which refuses to start on an unparsable rule.
 fn push_custom_rules(rules: &mut Vec<String>, custom: &[String]) {
@@ -451,21 +500,25 @@ fn rule_provider_section(
 fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
     let mut rules = local_rules();
     let proxy_target = if has_proxy { PROXY_GROUP } else { "DIRECT" };
+    let no_resolve = opts.rule_resolve == "asis";
     let (_, set_rules) = rule_provider_section(opts, proxy_target);
     match opts.route_profile.as_str() {
         "global" => {
-            push_custom_rules(&mut rules, &opts.custom_rules);
-            rules.extend(set_rules);
+            // v2rayN's 全局 preset sends everything through the proxy, so the
+            // user table and rule sets are inert here; only LAN/loopback stays
+            // direct so the controller and local tools keep working.
             rules.push(format!("MATCH,{proxy_target}"));
             return rules;
         }
         "blacklist" => {
+            push_rule_rows(&mut rules, &opts.rule_rows, no_resolve);
             push_custom_rules(&mut rules, &opts.custom_rules);
             rules.extend(set_rules);
             rules.extend(probe_rules());
             rules.push(format!("MATCH,{proxy_target}"));
         }
         _ => {
+            push_rule_rows(&mut rules, &opts.rule_rows, no_resolve);
             push_custom_rules(&mut rules, &opts.custom_rules);
             rules.extend(set_rules);
             rules.extend(probe_rules());
@@ -482,6 +535,7 @@ fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
 pub fn route_profile_counts(
     rule_sets: &[RuleSet],
     custom_rules: &[String],
+    rule_rows: &[RuleRow],
     block_ads: bool,
 ) -> Vec<(String, usize)> {
     ["bypass", "blacklist", "global"]
@@ -491,6 +545,7 @@ pub fn route_profile_counts(
                 route_profile: (*profile).to_string(),
                 rule_sets: rule_sets.to_vec(),
                 custom_rules: custom_rules.to_vec(),
+                rule_rows: rule_rows.to_vec(),
                 block_ads,
                 ..EngineOptions::default()
             };
@@ -531,6 +586,47 @@ fn normalize_mode(mode: &str) -> &'static str {    match mode.to_ascii_lowercase
 mod tests {
     use super::*;
     use crate::model::Protocol;
+
+    fn row(kind: &str, value: &str, policy: &str, enabled: bool) -> RuleRow {
+        RuleRow {
+            kind: kind.to_string(),
+            value: value.to_string(),
+            policy: policy.to_string(),
+            note: String::new(),
+            enabled,
+        }
+    }
+
+    #[test]
+    fn rule_rows_skip_disabled_and_broken_entries() {
+        let opts = EngineOptions {
+            route_profile: "bypass".to_string(),
+            rule_rows: vec![
+                row("DOMAIN-SUFFIX", "openai.com", "PROXY", true),
+                row("DOMAIN", "off.com", "PROXY", false),
+                row("DOMAIN", "bad,comma.com", "PROXY", true),
+                row("IP-CIDR", "1.2.3.0/24", "DIRECT", true),
+            ],
+            ..EngineOptions::default()
+        };
+        let rules = generate_rules(&opts, true);
+        assert!(rules.contains(&"DOMAIN-SUFFIX,openai.com,PROXY".to_string()));
+        assert!(!rules.iter().any(|rule| rule.contains("off.com")));
+        assert!(!rules.iter().any(|rule| rule.contains("bad,comma")));
+        assert!(rules.contains(&"IP-CIDR,1.2.3.0/24,DIRECT".to_string()));
+    }
+
+    #[test]
+    fn asis_appends_no_resolve_to_custom_ip_rows() {
+        let opts = EngineOptions {
+            route_profile: "bypass".to_string(),
+            rule_resolve: "asis".to_string(),
+            rule_rows: vec![row("IP-CIDR", "10.9.0.0/16", "DIRECT", true)],
+            ..EngineOptions::default()
+        };
+        let rules = generate_rules(&opts, true);
+        assert!(rules.contains(&"IP-CIDR,10.9.0.0/16,DIRECT,no-resolve".to_string()));
+    }
 
     fn node(id: u64, name: &str) -> Node {
         Node {

@@ -285,6 +285,7 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
         ipv6: settings.ipv6,
         dns_servers: settings.dns_servers.clone(),
         custom_rules: settings.custom_rules.clone(),
+        rule_rows: settings.custom_rule_rows.clone(),
         max_nodes: settings.max_engine_nodes,
         dns_hosts: {
             // Pre-resolved proxy servers come first so a user entry for the
