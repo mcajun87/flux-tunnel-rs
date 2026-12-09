@@ -430,6 +430,12 @@ async function renderRouteTable() {
   const counts = {};
   try {
     for (const row of await invoke("route_profiles")) counts[row.profile] = row.count;
+    // route_profiles renders the stored settings; while the ad switch is
+    // already toggled in the form the extra REJECT line has to be added here.
+    const saved = !!(app.state && app.state.settings && app.state.settings.block_ads);
+    const box_ads = $("#set-block-ads");
+    const delta = (box_ads && box_ads.checked ? 1 : 0) - (saved ? 1 : 0);
+    for (const key of Object.keys(counts)) counts[key] += delta;
   } catch (error) {
     counts.error = true;
   }
@@ -460,6 +466,10 @@ function bindRouteTable() {
       markSettingsDirty();
       renderRouteTable();
     }
+  });
+  document.addEventListener("change", (event) => {
+    const target = event.target;
+    if (target && target.id === "set-block-ads") renderRouteTable();
   });
 }
 
@@ -504,6 +514,7 @@ function renderSettings() {
       ? "hosts"
       : "off";
   $("#set-route-profile").value = s.route_profile || "bypass";
+  $("#set-block-ads").checked = !!s.block_ads;
   renderRouteTable();
   $("#set-system-proxy-mode").value = s.system_proxy_mode || "off";
   $("#set-crash-dump").checked = !!s.crash_dump;
@@ -1543,7 +1554,7 @@ function markSettingsDirty() {
 
 function bindSettings() {
   $$(
-    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-tun,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-fake-ip,#set-fake-ip-range,#set-fake-ip-filter,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-rule-resolve,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
+    "#set-mixed-port,#set-controller-port,#set-log-level,#set-allow-lan,#set-ipv6,#set-engine-path,#set-xray-enabled,#set-xray-path,#set-xray-port,#set-test-url,#set-test-timeout,#set-test-concurrency,#set-info-url,#set-max-nodes,#set-theme,#set-auto-connect,#set-auto-launch,#set-tun,#set-close-tray,#set-sub-interval,#set-dns-direct,#set-dns-remote,#set-dns-bootstrap,#set-block-aaaa,#set-fake-ip,#set-fake-ip-range,#set-fake-ip-filter,#set-dns-hosts,#set-proxy-bypass,#set-presolve-mode,#set-route-profile,#set-block-ads,#set-rule-resolve,#set-system-proxy-mode,#set-crash-dump,#set-smart-select,#set-speed-url"
   ).forEach((element) => {
     element.addEventListener("input", markSettingsDirty);
     element.addEventListener("change", markSettingsDirty);
@@ -1582,6 +1593,7 @@ function bindSettings() {
       presolve_mode: $("#set-presolve-mode").value,
       outbound_presolve: $("#set-presolve-mode").value === "hosts",
       route_profile: $("#set-route-profile").value,
+      block_ads: $("#set-block-ads").checked,
       rule_resolve: $("#set-rule-resolve").value,
       system_proxy_mode: $("#set-system-proxy-mode").value,
       crash_dump: $("#set-crash-dump").checked,

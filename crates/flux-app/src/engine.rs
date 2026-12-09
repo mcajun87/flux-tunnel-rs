@@ -330,6 +330,7 @@ async fn start_engine_inner(app: AppHandle) -> Result<(), String> {
         route_profile: settings.route_profile().to_string(),
         rule_sets: settings.rule_sets.clone(),
         rule_resolve: settings.rule_resolve.clone(),
+        block_ads: settings.block_ads,
         xray: if xray_ids.is_empty() {
             None
         } else {

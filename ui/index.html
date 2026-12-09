@@ -727,6 +727,13 @@
                 <div class="group-head"><h4>规则集</h4><p>预定义分流方案</p></div>
                 <div class="ruleset-desc">每套是一整份分流规则，勾选就切换，同一时间只用一套；数量是按当前配置实际生成进内核的规则条数</div>
                 <div class="route-table" id="route-table"></div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <div class="setting-title">广告拦截</div>
+                    <div class="setting-desc">命中广告域名直接拒绝连接；域名列表内置并自动跟随上游更新，不占用界面</div>
+                  </div>
+                  <div class="setting-ctrl"><input type="checkbox" id="set-block-ads" class="checkbox" /></div>
+                </div>
                 <select class="select" id="set-route-profile" style="display:none">
                   <option value="bypass">绕过大陆（Whitelist）</option>
                   <option value="blacklist">黑名单（Blacklist）</option>

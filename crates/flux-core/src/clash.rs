@@ -51,6 +51,9 @@ pub struct EngineOptions {
     pub rule_sets: Vec<RuleSet>,
     /// `ipifnonmatch` | `asis`; `asis` appends `no-resolve` to ipcidr rules.
     pub rule_resolve: String,
+    /// Reject ad domains through a built-in provider the engine keeps fresh on
+    /// its own; no entry for this feed is ever exposed in the UI.
+    pub block_ads: bool,
     pub xray: Option<XrayUpstream>,
 }
 
@@ -79,6 +82,7 @@ impl Default for EngineOptions {
             route_profile: "bypass".to_string(),
             rule_sets: Vec::new(),
             rule_resolve: "ipifnonmatch".to_string(),
+            block_ads: false,
             xray: None,
         }
     }
@@ -380,6 +384,14 @@ fn rule_set_policy<'a>(policy: &'a str, proxy_target: &'a str) -> &'a str {
     }
 }
 
+/// Fixed upstream feed behind the single 广告拦截 switch. It is deliberately
+/// not part of `rule_sets`: there is no UI entry, no user editable URL and no
+/// per-row configuration, the engine refreshes it once a day by itself.
+const ADS_PROVIDER_KEY: &str = "rs_ads";
+const ADS_PROVIDER_URL: &str =
+    "https://fastly.jsdelivr.net/gh/Loyalsoldier/clash-rules@release/reject.txt";
+const ADS_PROVIDER_INTERVAL_SECS: u64 = 86400;
+
 /// `rule-providers` section plus the matching `RULE-SET` rules. Remote sets are
 /// downloaded by mihomo itself into `rulesets/` next to the runtime config.
 fn rule_provider_section(
@@ -409,6 +421,19 @@ fn rule_provider_section(
         } else {
             rules.push(format!("RULE-SET,{key},{policy}"));
         }
+    }
+    if opts.block_ads && !providers.contains_key(ADS_PROVIDER_KEY) {
+        let mut entry = Map::new();
+        entry.insert("type".to_string(), json!("http"));
+        entry.insert("behavior".to_string(), json!("domain"));
+        entry.insert("url".to_string(), json!(ADS_PROVIDER_URL));
+        entry.insert(
+            "path".to_string(),
+            json!(format!("./rulesets/{ADS_PROVIDER_KEY}.txt")),
+        );
+        entry.insert("interval".to_string(), json!(ADS_PROVIDER_INTERVAL_SECS));
+        providers.insert(ADS_PROVIDER_KEY.to_string(), Value::Object(entry));
+        rules.push(format!("RULE-SET,{ADS_PROVIDER_KEY},REJECT"));
     }
     (providers, rules)
 }
@@ -457,6 +482,7 @@ fn generate_rules(opts: &EngineOptions, has_proxy: bool) -> Vec<String> {
 pub fn route_profile_counts(
     rule_sets: &[RuleSet],
     custom_rules: &[String],
+    block_ads: bool,
 ) -> Vec<(String, usize)> {
     ["bypass", "blacklist", "global"]
         .iter()
@@ -465,6 +491,7 @@ pub fn route_profile_counts(
                 route_profile: (*profile).to_string(),
                 rule_sets: rule_sets.to_vec(),
                 custom_rules: custom_rules.to_vec(),
+                block_ads,
                 ..EngineOptions::default()
             };
             ((*profile).to_string(), generate_rules(&opts, true).len())

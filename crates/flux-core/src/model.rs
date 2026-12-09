@@ -258,6 +258,10 @@ pub struct Settings {
     /// `ipifnonmatch` (resolve on demand) | `asis` (never resolve, i.e. every
     /// ipcidr rule carries `no-resolve`)
     pub rule_resolve: String,
+    /// Reject ad domains. The domain list is not user managed: it is a fixed
+    /// upstream feed that the engine refreshes on its own, only the switch is
+    /// exposed in the UI.
+    pub block_ads: bool,
 
     // ---- System proxy mode (v2rayN style "系统代理设置") ----
     /// `off` | `auto` | `unchanged`
@@ -318,6 +322,7 @@ impl Default for Settings {
             route_profile: "bypass".to_string(),
             rule_sets: Vec::new(),
             rule_resolve: "ipifnonmatch".to_string(),
+            block_ads: false,
             system_proxy_mode: "off".to_string(),
             crash_dump: false,
             outbound_presolve: false,

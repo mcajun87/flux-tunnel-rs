@@ -1346,6 +1346,7 @@ pub async fn update_settings(
             || old.outbound_presolve != next.outbound_presolve
             || old.presolve_mode != next.presolve_mode
             || old.route_profile != next.route_profile
+            || old.block_ads != next.block_ads
     };
 
     if next.auto_launch {
@@ -1613,14 +1614,15 @@ pub async fn xray_info(app: AppHandle, state: State<'_, AppState>) -> Result<Val
 
 #[tauri::command]
 pub async fn route_profiles(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
-    let (rule_sets, custom_rules) = {
+    let (rule_sets, custom_rules, block_ads) = {
         let store = state.store.read().await;
         (
             store.settings.rule_sets.clone(),
             store.settings.custom_rules.clone(),
+            store.settings.block_ads,
         )
     };
-    Ok(flux_core::clash::route_profile_counts(&rule_sets, &custom_rules)
+    Ok(flux_core::clash::route_profile_counts(&rule_sets, &custom_rules, block_ads)
         .into_iter()
         .map(|(profile, count)| json!({ "profile": profile, "count": count }))
         .collect())
@@ -1656,6 +1658,7 @@ pub async fn export_config(state: State<'_, AppState>) -> Result<String, String>
         route_profile: settings.route_profile().to_string(),
         rule_sets: settings.rule_sets.clone(),
         rule_resolve: settings.rule_resolve.clone(),
+        block_ads: settings.block_ads,
         // The exported file is meant for other clients: Xray nodes are exported
         // as plain Clash proxies so the profile stays self-contained.
         xray: None,
