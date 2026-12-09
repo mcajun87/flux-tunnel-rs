@@ -91,8 +91,17 @@ fn region_label(code: &str) -> String {
         "MAC" => "MO".to_string(),
         _ => upper,
     };
-    // Windows 的 Segoe UI 不渲染国旗字形，拼 emoji 只会显示成「CNCN」，这里只留两位码。
-    alpha2
+    // 与 Clash Verge Rev 一致：国旗 emoji + 两位码，前端用打包的 Twemoji 字体渲染国旗。
+    let bytes = alpha2.as_bytes();
+    if bytes.len() != 2 || !bytes.iter().all(u8::is_ascii_uppercase) {
+        return alpha2;
+    }
+    let first = 0x1F1E6u32 + (bytes[0] as u32) - ('A' as u32);
+    let second = 0x1F1E6u32 + (bytes[1] as u32) - ('A' as u32);
+    match (char::from_u32(first), char::from_u32(second)) {
+        (Some(a), Some(b)) => format!("{a}{b}{alpha2}"),
+        _ => alpha2,
+    }
 }
 
 async fn get_text(client: &Client, url: &str) -> Option<String> {

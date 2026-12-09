@@ -645,7 +645,7 @@ const PAGE_META = {
   connections: ["连接", "CONNECTIONS"],
   rules: ["规则", "ROUTING"],
   logs: ["日志", "LOGS"],
-  tests: ["测试", "UNLOCK"],
+  tests: ["解锁测试", "UNLOCK"],
   settings: ["设置", "SETTINGS"],
 };
 
@@ -1800,35 +1800,69 @@ function bindConnections() {
 /* unlock test                                                         */
 /* ------------------------------------------------------------------ */
 
-/* 流媒体解锁检测：判定逻辑与状态字符串照 Clash Verge Rev 的 media-unlock。 */
+/* 流媒体解锁检测：判定逻辑、状态文案、状态色与图标全部照 Clash Verge Rev 的 media-unlock。 */
 
 const UNLOCK_STORAGE_KEY = "fluxtunnel_unlock_results_v2";
 const UNLOCK_CONCURRENCY = 4;
 
-const UNLOCK_STATUS = {
-  Pending: { label: "待检测", tone: "idle" },
-  Yes: { label: "解锁", tone: "ok" },
-  No: { label: "受限", tone: "bad" },
-  Risky: { label: "存疑", tone: "warn" },
-  Soon: { label: "即将上线", tone: "warn" },
-  "Originals Only": { label: "仅原创", tone: "warn" },
-  "No (IP Banned By Netflix)": { label: "IP 被封", tone: "bad" },
-  "No (IP Banned By Disney+)": { label: "IP 被封", tone: "bad" },
-  "No (Service Not Available)": { label: "服务不可用", tone: "bad" },
-  "Unsupported Country/Region": { label: "地区不支持", tone: "bad" },
-  Unknown: { label: "未知", tone: "idle" },
+// 文案取自 clash-verge-rev 的 src/locales/zh/tests.json statuses.test。
+const UNLOCK_LABEL_KEYS = {
+  Pending: "待检测",
+  Yes: "支持",
+  No: "不支持",
+  Failed: "测试失败",
+  Risky: "存疑",
+  Completed: "检测完成",
+  "Disallowed ISP": "不允许的 ISP",
+  "Originals Only": "仅限原创",
+  "No (IP Banned By Disney+)": "不支持（IP 被 Disney+ 禁止）",
+  "Unsupported Country/Region": "不支持的国家/地区",
+  "Failed (Network Connection)": "测试失败（网络连接问题）",
+};
+
+const UNLOCK_ICONS = {
+  pending:
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
+  yes:
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.6 2.6L16 9.5"/></svg>',
+  no:
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg>',
+  soon:
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  help:
+    '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 15.5v.01"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.7.4-1.2.9-1.2 1.7"/></svg>',
 };
 
 const unlockState = { items: [], loading: new Set(), all: false };
 
+// 状态色，照 CV Rev 的 getStatusColor：只有明确的支持/不支持才上色，其余走默认灰。
 function unlockTone(status) {
-  if (status && status.startsWith("Failed")) return "bad";
-  return UNLOCK_STATUS[status]?.tone ?? "idle";
+  if (!status || status === "Pending") return "idle";
+  if (status === "Yes") return "ok";
+  if (status === "No") return "bad";
+  if (status === "Soon" || status === "Risky") return "warn";
+  if (status.includes("Failed")) return "bad";
+  if (status === "Completed") return "info";
+  if (
+    status === "Disallowed ISP" ||
+    status === "Blocked" ||
+    status === "Unsupported Country/Region"
+  ) {
+    return "bad";
+  }
+  return "default";
+}
+
+function unlockIcon(status) {
+  if (status === "Pending" || !status) return "pending";
+  if (status === "Yes") return "yes";
+  if (status === "No") return "no";
+  if (status === "Soon") return "soon";
+  return "help";
 }
 
 function unlockLabel(status) {
-  if (status && status.startsWith("Failed")) return status;
-  return UNLOCK_STATUS[status]?.label ?? status ?? "待检测";
+  return UNLOCK_LABEL_KEYS[status] ?? status ?? "待检测";
 }
 
 function unlockEscape(value) {
@@ -1889,17 +1923,17 @@ async function loadUnlockItems() {
 function unlockCard(item) {
   const loading = unlockState.loading.has(item.name);
   const status = loading ? "Pending" : item.status || "Pending";
-  const tone = loading ? "idle" : unlockTone(status);
+  const tone = loading ? "idle" : unlockTone(item.status || "Pending");
   return `
-    <div class="unlock-card ${tone}${loading ? " running" : ""}">
+    <div class="unlock-card ${tone}">
       <div class="unlock-head">
         <span class="unlock-name">${unlockEscape(item.name)}</span>
-        <button class="unlock-refresh${loading ? " spin" : ""}" data-name="${unlockEscape(item.name)}" title="重新检测">
+        <button class="unlock-refresh${loading ? " spin" : ""}" data-name="${unlockEscape(item.name)}" title="测试">
           <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
         </button>
       </div>
       <div class="unlock-chips">
-        <span class="unlock-pill ${tone}">${loading ? "检测中" : unlockEscape(unlockLabel(status))}</span>
+        <span class="unlock-pill ${tone}">${UNLOCK_ICONS[unlockIcon(status)]}<span>${unlockEscape(unlockLabel(status))}</span></span>
         ${item.region ? `<span class="unlock-region">${unlockEscape(item.region)}</span>` : ""}
       </div>
       <div class="unlock-foot">${unlockEscape(item.check_time || "-- --")}</div>
@@ -1925,7 +1959,11 @@ async function runUnlockOne(name) {
   } catch (error) {
     unlockState.items = unlockState.items.map((item) =>
       item.name === name
-        ? { ...item, status: "Failed", region: null, check_time: new Date().toLocaleString() }
+        ? {
+            ...item,
+            status: "Failed",
+            check_time: new Date().toLocaleString(),
+          }
         : item,
     );
     toast(`${name}：${String(error)}`, "error");
@@ -1939,21 +1977,19 @@ async function runUnlockAll() {
   if (unlockState.all) return;
   const button = $("#unlock-all");
   unlockState.all = true;
-  const names = unlockState.items.map((item) => item.name);
-  unlockState.loading = new Set(names);
+  unlockState.loading = new Set(unlockState.items.map((item) => item.name));
   if (button) {
     button.disabled = true;
-    button.textContent = "检测中…";
+    button.classList.add("running");
+    button.querySelector("span").textContent = "测试中...";
   }
   renderUnlock();
 
   // 和 Clash Verge Rev 一样限制 4 个并发，避免一次把出口打死。
-  const queue = names.slice();
+  const queue = unlockState.items.map((item) => item.name);
   const worker = async () => {
     while (queue.length) {
       const name = queue.shift();
-      unlockState.loading.delete(name);
-      unlockState.loading.add(name);
       try {
         const result = await invoke("unlock_check", { name });
         unlockState.items = unlockState.items.map((item) =>
@@ -1962,7 +1998,11 @@ async function runUnlockAll() {
       } catch (error) {
         unlockState.items = unlockState.items.map((item) =>
           item.name === name
-            ? { ...item, status: "Failed", region: null, check_time: new Date().toLocaleString() }
+            ? {
+                ...item,
+                status: "Failed",
+                check_time: new Date().toLocaleString(),
+              }
             : item,
         );
       }
@@ -1971,7 +2011,7 @@ async function runUnlockAll() {
     }
   };
   await Promise.all(
-    Array.from({ length: Math.min(UNLOCK_CONCURRENCY, names.length) }, worker),
+    Array.from({ length: Math.min(UNLOCK_CONCURRENCY, queue.length) }, worker),
   );
 
   saveUnlockResults();
@@ -1979,7 +2019,8 @@ async function runUnlockAll() {
   unlockState.all = false;
   if (button) {
     button.disabled = false;
-    button.textContent = "测试全部";
+    button.classList.remove("running");
+    button.querySelector("span").textContent = "测试全部";
   }
   renderUnlock();
 }

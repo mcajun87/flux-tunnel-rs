@@ -2746,3 +2746,161 @@ body[data-theme="dark"] .node-row .node-speed.fast {
 }
 .unlock-grid { align-items: start; grid-auto-rows: min-content; }
 .unlock-card { align-self: start; }
+
+/* ---- 解锁测试页：按 Clash Verge Rev 的 unlock 页（MUI Card + Chip）复刻 ---- */
+@font-face {
+  font-family: "Twemoji Mozilla";
+  src: url("fonts/Twemoji.Mozilla.ttf") format("truetype");
+  font-display: swap;
+}
+
+#page-tests .page-toolbar {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  backdrop-filter: none;
+  box-shadow: none;
+  margin: 2px 0 14px;
+}
+#page-tests .page-toolbar .flex-spacer { flex: 1; }
+#page-tests #unlock-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 13.5px;
+}
+
+.unlock-grid {
+  align-items: start;
+  grid-auto-rows: min-content;
+  gap: 12px;
+}
+
+.unlock-card {
+  align-self: start;
+  min-height: 0;
+  padding: 10px 11px 0;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: none;
+  transition: background 0.16s ease;
+}
+.unlock-card:hover { background: #f7faff; }
+
+.unlock-card.ok { border-left-color: #12a150; }
+.unlock-card.bad { border-left-color: #e5484d; }
+.unlock-card.warn { border-left-color: #f0a020; }
+.unlock-card.info { border-left-color: #0b84f3; }
+.unlock-card.default,
+.unlock-card.idle { border-left-color: #d7dbe2; }
+
+.unlock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.unlock-name {
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.unlock-refresh {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #b9d5ff;
+  border-radius: 50%;
+  background: #fff;
+  color: #1a73e8;
+}
+.unlock-refresh:hover { background: rgba(26, 115, 232, 0.08); transform: none; }
+.unlock-refresh svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+
+.unlock-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.unlock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  max-width: 100%;
+  padding: 0 9px 0 7px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.unlock-pill svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+}
+.unlock-pill span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 188px;
+}
+
+.unlock-pill.ok { background: #12a150; color: #fff; }
+.unlock-pill.bad { background: #e5484d; color: #fff; }
+.unlock-pill.warn { background: #f0a020; color: #fff; }
+.unlock-pill.info { background: #0b84f3; color: #fff; }
+.unlock-pill.default { background: #e9ebef; color: #3f4652; }
+.unlock-pill.idle { background: #eef0f3; color: #77808f; font-weight: 400; }
+
+.unlock-region {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #c9dcff;
+  border-radius: 13px;
+  background: #f3f8ff;
+  color: #2b6cf0;
+  font-size: 13px;
+  font-family: "Twemoji Mozilla", "Segoe UI", system-ui, sans-serif;
+}
+
+.unlock-foot {
+  margin-top: 10px;
+  padding: 5px 4px 7px;
+  border-top: 1px dashed rgba(0, 0, 0, 0.12);
+  font-size: 11.5px;
+  color: var(--muted-2);
+  text-align: right;
+}
+#page-tests #unlock-all .unlock-all-icon {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+#page-tests #unlock-all.running .unlock-all-icon {
+  animation: unlock-spin 1s linear infinite;
+}
+.unlock-pill.ok { background: #00a15c; }
+.unlock-pill.bad { background: #f0464c; }
+.unlock-pill.warn { background: #ff9800; }
+.unlock-pill.default { background: #e8eaee; color: #4a5058; }
+.unlock-card.ok { border-left-color: #00a15c; }
+.unlock-card.bad { border-left-color: #f0464c; }
+.unlock-card.warn { border-left-color: #ff9800; }
