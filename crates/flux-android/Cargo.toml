@@ -1,0 +1,28 @@
+[package]
+name = "flux-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "FluxTunnel mobile client: subscription and node management shell"
+
+[lib]
+name = "flux_android"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "flux-android"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+flux-core = { path = "../flux-core" }
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+chrono = { workspace = true }
