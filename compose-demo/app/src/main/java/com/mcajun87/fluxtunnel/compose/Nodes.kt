@@ -104,7 +104,7 @@ fun NodesScreen(onBack: () -> Unit) {
           async {
             sem.withPermit {
               val ms = NativeBridge.ping(n.server, n.port, 2500)
-              if (ms >= 0) results[NodeStore.key(n)] = ms
+              results[NodeStore.key(n)] = ms
             }
           }
         }.awaitAll()

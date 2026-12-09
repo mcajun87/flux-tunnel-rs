@@ -17,7 +17,9 @@ object NativeBridge {
   /** 真实 TCP 握手延迟（ms），不可达返回 -1。 */
   fun ping(host: String, port: Int, timeoutMs: Int = 2500): Int {
     if (!loaded || port <= 0) return -1
-    return runCatching { tcpPing(host, port, timeoutMs) }.getOrDefault(-1)
+    return runCatching { tcpPing(host, port, timeoutMs) }.onFailure {
+      android.util.Log.w("FluxJni", "tcpPing $host:$port failed: $it")
+    }.getOrDefault(-1)
   }
 
   fun coreVersion(): String {
