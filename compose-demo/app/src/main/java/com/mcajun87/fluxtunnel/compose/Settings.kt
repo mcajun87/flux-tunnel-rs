@@ -64,7 +64,7 @@ class SettingsRepo(ctx: Context) {
 /** 下拉：点开 bottom sheet 选一个 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectSheet(
+private fun androidx.compose.foundation.layout.RowScope.SelectSheet(
   label: String,
   options: List<String>,
   current: String,
@@ -73,13 +73,12 @@ private fun SelectSheet(
   var open by remember { mutableStateOf(false) }
   val sheetState = rememberModalBottomSheetState()
   val scope = rememberCoroutineScope()
-  Row(
-    Modifier.fillMaxWidth().clickable { open = true }.padding(vertical = 4.dp),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    RowTitle(label)
-    Text(current, color = MaterialTheme.colorScheme.primary)
-  }
+  RowTitle(label)
+  Text(
+    current + " ›",
+    color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.clickable { open = true }
+  )
   if (open) {
     ModalBottomSheet(onDismissRequest = { open = false }, sheetState = sheetState) {
       Column(Modifier.padding(bottom = 24.dp)) {
@@ -177,8 +176,7 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
     }
 
     SettingGroup("外观") {
-      Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        RowTitle("主题模式", "跟随系统 / 深色 / 浅色")
+      Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         SelectSheet("主题模式", listOf("跟随系统", "深色", "浅色"), repo.themeMode) { repo.updateTheme(it) }
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -188,8 +186,7 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
     SettingGroup("VPN") {
       TextRow("VPN DNS", repo.vpnDns, "支持 IPv4 / IPv6 地址") { repo.updateVpnDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        RowTitle("绕过局域网")
+      Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         SelectSheet("绕过局域网", listOf("绕过", "不绕过"), repo.bypassLan) { repo.updateBypassLan(it) }
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
