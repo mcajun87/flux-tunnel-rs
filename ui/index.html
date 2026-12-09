@@ -470,12 +470,13 @@
                 <div class="setting-row">
                   <div class="setting-text">
                     <div class="setting-title">IP 规则解析策略</div>
-                    <div class="setting-desc">按需解析 = 域名先解析再匹配 IP 规则；不解析 = 域名直接跳过 IP 规则（对应 v2rayN 的 AsIs / IPOnDemand）</div>
+                    <div class="setting-desc">和 v2rayN「路由设置」的域名解析策略对齐：AsIs 不解析域名，IP 规则只对真正的 IP 流量生效；IPIfNonMatch 域名规则全不命中才解析去匹配 IP 规则；IPOnDemand 遇到 IP 规则就解析。mihomo 只有「解析 / 不解析」两态，后两档写进内核的规则一致</div>
                   </div>
                   <div class="setting-ctrl">
                     <select class="select" id="set-rule-resolve">
-                      <option value="ipifnonmatch">按需解析（IPIfNonMatch）</option>
-                      <option value="asis">不解析（AsIs / IPOnDemand）</option>
+                      <option value="asis">AsIs（不解析域名）</option>
+                      <option value="ipifnonmatch">IPIfNonMatch（域名不命中再解析）</option>
+                      <option value="ipondemand">IPOnDemand（遇到 IP 规则就解析）</option>
                     </select>
                   </div>
                 </div>

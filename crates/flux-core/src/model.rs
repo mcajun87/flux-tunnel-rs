@@ -287,6 +287,7 @@ pub struct Settings {
     pub route_profile: String,
     /// Remote rule sets rendered as mihomo `rule-providers` + `RULE-SET` rules.
     pub rule_sets: Vec<RuleSet>,
+    /// `asis` | `ipifnonmatch` | `ipondemand`（对应 v2rayN 域名解析策略三档）
     /// `ipifnonmatch` (resolve on demand) | `asis` (never resolve, i.e. every
     /// ipcidr rule carries `no-resolve`)
     pub rule_resolve: String,

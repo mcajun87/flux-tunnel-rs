@@ -1319,6 +1319,10 @@ pub async fn update_settings(
         "off" | "auto" | "unchanged" => next.system_proxy_mode.clone(),
         _ => "off".to_string(),
     };
+    next.rule_resolve = match next.rule_resolve.as_str() {
+        "asis" | "ipifnonmatch" | "ipondemand" => next.rule_resolve.clone(),
+        _ => "ipifnonmatch".to_string(),
+    };
     // 开了 IPv6 就不能再阻止 AAAA，否则 ipv6 会被配置层静默关掉。
     if next.ipv6 {
         next.block_aaaa = false;
