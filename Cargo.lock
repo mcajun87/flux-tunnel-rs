@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "flux-core"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "base64 0.22.1",
  "percent-encoding",
@@ -875,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "flux-tunnel"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

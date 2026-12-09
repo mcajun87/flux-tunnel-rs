@@ -69,40 +69,34 @@ jobs:
             crates/flux-app/target/release/bundle/nsis/*.exe
           if-no-files-found: warn
 
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $line = Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1
+          if (-not $line) { throw "version not found in Cargo.toml" }
+          $version = $line.Matches[0].Groups[1].Value
+          "version=$version" >> $env:GITHUB_OUTPUT
+
       - name: Publish to Release
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $tag = "v$version"
           $exe = Get-ChildItem -Path "target/release/bundle/nsis","crates/flux-app/target/release/bundle/nsis" -Filter *.exe -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { throw "installer not found" }
           "installer: $($exe.FullName) $($exe.Length) bytes"
-          $notes = @'
-          ## 0.1.12
-
-          ### 界面
-          - **必应每日一图做成全局壁纸**：启动后从必应官方接口拉当天图（每天 2 张），缓存到数据目录 bing/ 下，作为主界面背景层，卡片浮在图上，不占功能位；侧栏底部留缩略图，右下角可换一张，点图重拉。
-          - **代理节点页三列对齐**：延迟、速度、星标改成独立单元格样式统一右对齐，和表头同一基准，右侧不再留大片空白。
-          - **设置页补齐**：恢复此前误删的「关于」卡片，连接、内核与端口、兜底内核 Xray、DNS、路由、测速、外观与启动、关于 共 8 组，两列各自堆叠，不再互相拉高。
-          - **新增配色设置**：主题改成「白色 / 黑色」分段开关，另加 6 色主题色板（蓝绿紫橙红青），选中即改按钮、开关、图表线条颜色，记在本地。
-          - **多行输入框高度修正**：系统代理例外、DNS hosts 等文本框不再撑到 190px。
-          - 切换页面自动回到顶部，不再沿用上一页的滚动位置。
-
-          ### English
-          - Bing daily wallpaper is now an app-wide background layer: two images from the official Bing feed are cached under bing/ and refreshed daily, cards float above it and layout is untouched. A sidebar thumbnail allows swapping.
-          - Proxy list latency, speed and favourite columns now share one right edge with the table header.
-          - Settings page restored to 8 grouped cards (About had been dropped) with two independently stacked columns.
-          - New appearance options: White / Black segmented theme switch plus a six-colour accent palette, persisted locally.
-          - Multiline inputs are no longer forced to 190px height, and page switches reset the scroll position.
-          '@
-          $tag = "v0.1.12"
+          $notes = Get-Content -LiteralPath "docs/RELEASE_NOTES.md" -Raw
+          if (-not $notes) { throw "docs/RELEASE_NOTES.md is empty" }
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $exe.FullName --title "FluxTunnel 0.1.12 — Windows + Android" --notes $notes
+            gh release create $tag $exe.FullName --title "FluxTunnel $version — Windows + Android" --notes $notes
           } else {
             gh release upload $tag $exe.FullName --clobber
-            gh release edit $tag --title "FluxTunnel 0.1.12 — Windows + Android" --notes $notes
+            gh release edit $tag --title "FluxTunnel $version — Windows + Android" --notes $notes
           }
 
   android:
