@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/flux-core", "crates/flux-app"]
+members = ["crates/flux-core", "crates/flux-app", "crates/flux-android"]
 resolver = "2"
 
 [workspace.package]
