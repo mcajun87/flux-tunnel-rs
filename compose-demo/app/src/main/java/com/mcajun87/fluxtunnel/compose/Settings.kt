@@ -204,7 +204,7 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
     SettingGroup("DNS 与路由") {
       SwitchRow("本地 DNS 监听", "开启后由内核本地解析 DNS", repo.localDns) { repo.updateLocalDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-      TextRow("远程 DNS", repo.remoteDns, "代理侧 DNS（DoH/DoT 或 IP") { repo.updateRemoteDns(it) }
+      TextRow("远程 DNS", repo.remoteDns, "代理侧 DNS") { repo.updateRemoteDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       TextRow("直连 DNS", repo.directDns, "未走代理的流量用这个 DNS") { repo.updateDirectDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

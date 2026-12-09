@@ -59,6 +59,11 @@ class MainActivity : ComponentActivity() {
           else androidx.compose.material3.dynamicLightColorScheme(ctx))
         else if (dark) darkColorScheme() else lightColorScheme()
       }
+      androidx.compose.runtime.SideEffect {
+        val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        c.isAppearanceLightStatusBars = !dark
+        c.isAppearanceLightNavigationBars = !dark
+      }
       MaterialTheme(
         colorScheme = scheme,
         shapes = Shapes(
