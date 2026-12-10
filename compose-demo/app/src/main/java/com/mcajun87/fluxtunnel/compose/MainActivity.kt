@@ -586,10 +586,13 @@ fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -
   )
   Spacer(Modifier.height(12.dp))
   Text("设置", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+  val ver = remember {
+    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+  }
   RowsCard(
     rows = listOf(
       "全部设置" to "外观 · 代理 · DNS · 路由",
-      "关于" to "0.1.13 · 开源"
+      "关于" to "$ver · 开源"
     ),
     badges = listOf("S", "i"),
     accents = listOf(accentTertiary(), accentPrimary()),
