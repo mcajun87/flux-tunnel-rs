@@ -217,7 +217,7 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
     }
 
     SettingGroup("代理与测速") {
-      TextRow("订阅链接", repo.subUrl.ifBlank { "未设置（用内置）" }, "支持 Clash / V2Ray 订阅，留空用内置") { repo.updateSubUrl(it) }
+      TextRow("订阅链接", repo.subUrl.ifBlank { "未设置" }, "Clash / V2Ray，留空用内置") { repo.updateSubUrl(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       TextRow("本地监听端口", repo.localPort, "默认 10808", numeric = true) { repo.updateLocalPort(it) }
     }

@@ -32,7 +32,7 @@ fun fluxTypography(): Typography {
     headlineSmall = t.headlineSmall.copy(fontFamily = HanSerif, fontWeight = FontWeight.Bold),
     titleLarge = t.titleLarge.copy(fontFamily = HanSans, fontWeight = FontWeight.Bold),
     titleMedium = t.titleMedium.copy(fontFamily = HanSans, fontWeight = FontWeight.Bold),
-    titleSmall = t.titleSmall.copy(fontFamily = HanSans, fontWeight = FontWeight.Normal),
+    titleSmall = t.titleSmall.copy(fontFamily = HanSans, fontWeight = FontWeight.Bold),
     bodyLarge = t.bodyLarge.copy(fontFamily = HanSans),
     bodyMedium = t.bodyMedium.copy(fontFamily = HanSans),
     bodySmall = t.bodySmall.copy(fontFamily = HanSans),

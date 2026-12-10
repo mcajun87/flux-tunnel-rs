@@ -15,6 +15,10 @@ import java.net.Socket
 object Engine {
   var running by mutableStateOf(false)
     private set
+  /** 内核启动时刻（uptime 用），0 = 未启动 */
+  var startedAt by mutableStateOf(0L)
+    private set
+    private set
   var busy by mutableStateOf(false)
     private set
   var message by mutableStateOf("未运行")
@@ -120,6 +124,7 @@ object Engine {
         return
       }
       running = canConnect(port)
+      if (running) startedAt = System.currentTimeMillis()
       message = if (running) "内核已就绪 · SOCKS $port · ${clashNames.size} 节点" else "内核未监听 $port"
       done(running, message)
     } catch (t: Throwable) {
@@ -142,6 +147,7 @@ object Engine {
     runCatching { process?.destroy() }
     process = null
     running = false
+    startedAt = 0L
     clashNames = emptyMap()
     message = "未运行"
   }

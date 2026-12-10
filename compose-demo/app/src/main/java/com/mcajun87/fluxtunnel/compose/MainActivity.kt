@@ -155,6 +155,14 @@ fun Dashboard(repo: SettingsRepo) {
       delay(1000)
     }
   }
+  // 运行时长：内核一启动就每秒刷新（即使隧道还没接管也能看到）
+  var upTick by remember { mutableLongStateOf(0L) }
+  LaunchedEffect(Engine.running) {
+    while (Engine.running) {
+      upTick = System.currentTimeMillis()
+      delay(1000)
+    }
+  }
 
   fun launchVpn() {
     val mtu = repo.mtu.toIntOrNull()?.coerceIn(1280, 9000) ?: 1500
@@ -250,8 +258,8 @@ fun Dashboard(repo: SettingsRepo) {
           Text(
             hint ?: Tunnel.error ?: when {
               AppState.selected == null -> "点开「节点」挑一个开始"
-              Tunnel.active -> "系统流量已接管 · SOCKS ${Engine.port} · 下行 ${fmtBytes(Tunnel.downRate)}/s"
-              Engine.running -> "内核已就绪 · ${AppState.selected!!.server}:${AppState.selected!!.port}"
+              Tunnel.active -> "已接管 ${fmtDur(if (upTick > 0 && Engine.startedAt > 0) upTick - Engine.startedAt else 0)} · SOCKS ${Engine.port} · 下行 ${fmtBytes(Tunnel.downRate)}/s"
+              Engine.running -> "内核已就绪 ${fmtDur(if (upTick > 0 && Engine.startedAt > 0) upTick - Engine.startedAt else 0)} · ${AppState.selected!!.server}:${AppState.selected!!.port}"
               else -> "${AppState.selected!!.protocol} · ${AppState.selected!!.server}:${AppState.selected!!.port}"
             },
             style = MaterialTheme.typography.bodySmall,
@@ -333,6 +341,15 @@ fun Dashboard(repo: SettingsRepo) {
     }
   }
   Spacer(Modifier.height(16.dp))
+}
+
+fun fmtDur(ms: Long): String {
+  val sec = (ms / 1000).coerceAtLeast(0)
+  val h = sec / 3600
+  val m = (sec % 3600) / 60
+  val s = sec % 60
+  return if (h > 0) String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, s)
+  else String.format(java.util.Locale.US, "%02d:%02d", m, s)
 }
 
 fun fmtBytes(b: Long): String {
