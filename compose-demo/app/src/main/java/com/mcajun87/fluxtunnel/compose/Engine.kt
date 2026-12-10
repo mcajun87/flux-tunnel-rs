@@ -91,8 +91,8 @@ object Engine {
       // 设置页里的 DNS 真正进内核 dns.nameserver（只用 IP 型解析器：
       // DoH 在代理未就绪时会解析失败，mihomo 会直接 fatal）
       val sp = ctx.getSharedPreferences("flux.settings", Context.MODE_PRIVATE)
-      val dns = listOf("vpnDns", "directDns")
-        .map { sp.getString(it, "").orEmpty().trim() }
+      val dns = listOf("directDns" to "223.5.5.5", "vpnDns" to "1.1.1.1")
+        .map { (k, def) -> sp.getString(k, def).orEmpty().trim() }
         .filter { it.isNotEmpty() && !it.startsWith("http") }
         .distinct()
         .joinToString(",")
