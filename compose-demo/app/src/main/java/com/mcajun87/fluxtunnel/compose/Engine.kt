@@ -84,7 +84,7 @@ object Engine {
         done(false, message)
         return
       }
-      val body = ctx.assets.open("sub-mini.txt").bufferedReader().use { it.readText() }
+      val body = NodeStore.rawText(ctx)
       val cfg = NativeBridge.engineAll(body, port, node.idx)
       if (cfg == null) {
         message = "无法生成内核配置（Rust 侧返回空）"

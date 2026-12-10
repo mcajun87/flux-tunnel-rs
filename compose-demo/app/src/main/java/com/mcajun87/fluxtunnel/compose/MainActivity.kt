@@ -126,7 +126,7 @@ fun Home(repo: SettingsRepo) {
         SettingsScreen(repo) { settingsOpen = false }
       } else when (tab) {
         0 -> Dashboard(repo)
-        1 -> Profiles()
+        1 -> Profiles(repo)
         else -> Tools(
           repo = repo,
           onOpenNodes = { nodesOpen = true },
@@ -304,19 +304,29 @@ fun Dashboard(repo: SettingsRepo) {
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-          Text("内置订阅", style = MaterialTheme.typography.titleMedium)
+          val custom = NodeStore.hasCustom(ctx)
+          Text(if (custom) "自定义订阅" else "内置订阅", style = MaterialTheme.typography.titleMedium)
           Text(
-            "${NodeStore.load(ctx).size} 个节点 · 随包下发 · 内核" +
-              (if (Engine.coreFound) "已随包" else "缺失") +
-              (if (Tunnel.available) " · 隧道库就绪" else " · 隧道库缺失"),
+            "${NodeStore.load(ctx).size} 个节点 · " +
+              if (custom) "远程订阅 · ${if (Engine.coreFound) "内核就绪" else "内核缺失"}"
+              else "随包下发 · ${if (Tunnel.available) "隧道库就绪" else "隧道库缺失"}",
             style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
           )
         }
+        Spacer(Modifier.width(8.dp))
         Text("更新", color = cs.primary, fontWeight = FontWeight.Medium, modifier = Modifier.clickable {
           scope.launch(Dispatchers.IO) {
-            val n = NodeStore.reload(ctx)
-            withContext(Dispatchers.Main) { hint = "已重新解析 ${n.size} 个节点" }
+            val msg = if (repo.subUrl.isBlank()) {
+              "已重新解析 ${NodeStore.reload(ctx).size} 个节点"
+            } else {
+              val (ok, m) = NodeStore.download(ctx, repo.subUrl)
+              if (ok) NodeStore.reload(ctx)
+              m
+            }
+            withContext(Dispatchers.Main) { hint = msg }
           }
         })
       }
@@ -396,12 +406,13 @@ fun SpeedCard(
 }
 
 @Composable
-fun Profiles() {
+fun Profiles(repo: SettingsRepo) {
   val cs = MaterialTheme.colorScheme
   val ctx = androidx.compose.ui.platform.LocalContext.current
   val scope = rememberCoroutineScope()
   var count by remember { mutableStateOf(NodeStore.load(ctx).size) }
   var parsed by remember { mutableStateOf<String?>(null) }
+  var custom by remember { mutableStateOf(NodeStore.hasCustom(ctx)) }
   Spacer(Modifier.height(8.dp))
   Text("配置", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
@@ -413,19 +424,30 @@ fun Profiles() {
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-          Text("内置订阅", style = MaterialTheme.typography.titleMedium)
+          Text(if (custom) "自定义订阅" else "内置订阅", style = MaterialTheme.typography.titleMedium)
           Text(
-            parsed ?: "内置 · 随包下发 · $count 节点",
+            parsed ?: if (custom) "远程订阅 · $count 节点" else "内置 · 随包下发 · $count 节点",
             style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant
+            color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
           )
         }
+        Spacer(Modifier.width(8.dp))
         Text("更新", color = cs.tertiary, fontWeight = FontWeight.Medium, modifier = Modifier.clickable {
           scope.launch(Dispatchers.IO) {
-            val n = NodeStore.reload(ctx)
+            val msg = if (repo.subUrl.isBlank()) {
+              "已重新解析 ${NodeStore.reload(ctx).size} 个节点"
+            } else {
+              val (ok, m) = NodeStore.download(ctx, repo.subUrl)
+              if (ok) NodeStore.reload(ctx)
+              m
+            }
             withContext(Dispatchers.Main) {
-              count = n.size
-              parsed = "已重新解析 · $count 个节点"
+              val n = NodeStore.load(ctx).size
+              count = n
+              custom = NodeStore.hasCustom(ctx)
+              parsed = msg
             }
           }
         })
@@ -469,7 +491,13 @@ fun AboutDialog(onClose: () -> Unit) {
   val version = remember {
     runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
   }
-  val rust = remember { NativeBridge.version() ?: "未加载" }
+  val rust = remember {
+    val raw = NativeBridge.version() ?: return@remember "未加载"
+    runCatching {
+      val o = org.json.JSONObject(raw)
+      "${o.optString("version", "?")} · ${o.optString("core", "flux-core")}"
+    }.getOrDefault(raw)
+  }
   AlertDialog(
     onDismissRequest = onClose,
     confirmButton = { TextButton(onClick = onClose) { Text("知道了") } },
@@ -481,11 +509,11 @@ fun AboutDialog(onClose: () -> Unit) {
           "Rust 核心" to rust,
           "内核" to if (Engine.coreFound) "mihomo 1.19.34 · 随包" else "缺失",
           "隧道" to if (Tunnel.available) "hev-socks5-tunnel · 随包" else "缺失",
-          "字体" to "思源黑体 SC / 思源宋体 SC"
+          "字体" to "思源黑体 SC / 宋体 SC"
         ).forEach { (k, v) ->
-          Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Text(k, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(v)
+          Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(k, modifier = Modifier.width(88.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(v, modifier = Modifier.weight(1f), maxLines = 2)
           }
         }
         Spacer(Modifier.height(8.dp))

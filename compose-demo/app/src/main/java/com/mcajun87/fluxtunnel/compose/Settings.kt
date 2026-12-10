@@ -46,6 +46,8 @@ class SettingsRepo(ctx: Context) {
     private set
   var routeOnly by mutableStateOf(sp.getBoolean("routeOnly", false))
     private set
+  var subUrl by mutableStateOf(sp.getString("subUrl", "") ?: "")
+    private set
 
   fun updateTheme(v: String) { themeMode = v; sp.edit().putString("theme", v).apply() }
   fun updateMonet(v: Boolean) { monet = v; sp.edit().putBoolean("monet", v).apply() }
@@ -59,6 +61,7 @@ class SettingsRepo(ctx: Context) {
   fun updateLocalPort(v: String) { localPort = v; sp.edit().putString("localPort", v).apply() }
   fun updateSniffing(v: Boolean) { sniffing = v; sp.edit().putBoolean("sniffing", v).apply() }
   fun updateRouteOnly(v: Boolean) { routeOnly = v; sp.edit().putBoolean("routeOnly", v).apply() }
+  fun updateSubUrl(v: String) { subUrl = v; sp.edit().putString("subUrl", v).apply() }
 }
 
 /** 下拉：点开 bottom sheet 选一个 */
@@ -214,6 +217,8 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
     }
 
     SettingGroup("代理与测速") {
+      TextRow("订阅链接", repo.subUrl.ifBlank { "未设置（用内置）" }, "支持 Clash / V2Ray 订阅，留空用内置") { repo.updateSubUrl(it) }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       TextRow("本地监听端口", repo.localPort, "默认 10808", numeric = true) { repo.updateLocalPort(it) }
     }
 

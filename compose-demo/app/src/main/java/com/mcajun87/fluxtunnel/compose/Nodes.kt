@@ -43,10 +43,45 @@ object AppState {
 object NodeStore {
   private var cache: List<NodeItem>? = null
 
+  /** 当前订阅原文：自定义文件优先，否则随包内置 */
+  fun rawText(ctx: Context): String {
+    val f = java.io.File(ctx.filesDir, "sub.txt")
+    if (f.exists() && f.length() > 512) return f.readText()
+    return ctx.assets.open("sub-mini.txt").bufferedReader().use { it.readText() }
+  }
+
+  fun hasCustom(ctx: Context): Boolean {
+    val f = java.io.File(ctx.filesDir, "sub.txt")
+    return f.exists() && f.length() > 512
+  }
+
+  /** 拉远程订阅：先解析校验，成功才落盘，避免把坏数据写进去 */
+  fun download(ctx: Context, url: String): Pair<Boolean, String> {
+    return try {
+      val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+        connectTimeout = 15000
+        readTimeout = 25000
+        instanceFollowRedirects = true
+        setRequestProperty("User-Agent", "clash-verge/v2 FluxTunnel")
+        setRequestProperty("Accept", "*/*")
+      }
+      val text = conn.inputStream.bufferedReader().use { it.readText() }
+      runCatching { conn.disconnect() }
+      if (text.length < 200) return false to "响应过短（${text.length} 字节）"
+      val count = NativeBridge.nodes(text)?.size ?: 0
+      if (count == 0) return false to "下载到了内容但解析不出节点"
+      java.io.File(ctx.filesDir, "sub.txt").writeText(text)
+      cache = null
+      true to "已更新 $count 个节点"
+    } catch (e: Exception) {
+      false to (e.message ?: "网络错误")
+    }
+  }
+
   /** 优先走 Rust（内含 base64/订阅格式的完整解析），失败才退回 Kotlin 简易解析。 */
   fun load(ctx: Context): List<NodeItem> {
     cache?.let { return it }
-    val raw = ctx.assets.open("sub-mini.txt").bufferedReader().use { it.readText() }
+    val raw = rawText(ctx)
     val list = NativeBridge.nodes(raw) ?: fallback(raw)
     cache = list
     return list
