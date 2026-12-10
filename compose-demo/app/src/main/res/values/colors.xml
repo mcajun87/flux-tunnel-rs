@@ -2,9 +2,10 @@
 <resources>
     <color name="flux_window_bg">#FF0B0C14</color>
     <color name="flux_window_bg_light">#FFFBFAFF</color>
-    <color name="flux_icon_bg_top">#FF241B5E</color>
-    <color name="flux_icon_bg_bottom">#FF0A0B18</color>
-    <color name="flux_icon_arch">#FF7C5CFF</color>
-    <color name="flux_icon_arch2">#FF22D3EE</color>
-    <color name="flux_icon_core">#FFFFFFFF</color>
+    <!-- 图标：teal 渐变底 + 白拱 + 薄荷内拱，与 Windows 端共用同一套资产 -->
+    <color name="flux_icon_bg_top">#FF0F766E</color>
+    <color name="flux_icon_bg_bottom">#FF14B8A6</color>
+    <color name="flux_icon_arch">#FFF8FAFC</color>
+    <color name="flux_icon_arch2">#FF5EEAD4</color>
+    <color name="flux_icon_core">#FFF8FAFC</color>
 </resources>

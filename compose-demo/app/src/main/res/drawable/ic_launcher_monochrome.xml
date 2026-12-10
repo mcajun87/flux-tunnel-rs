@@ -4,18 +4,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- 主题图标（Monochrome）：只留隧道剪影，颜色由系统着色 -->
     <path
-        android:pathData="M28,86 L28,54 A26,26 0 0,1 80,54 L80,86"
+        android:pathData="M33,84 L33,51 A21,21 0 0,1 75,51 L75,84"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="10"
-        android:strokeLineCap="round" />
+        android:strokeWidth="9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
-        android:pathData="M41,86 L41,56 A13,13 0 0,1 67,56 L67,86"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeAlpha="0.62"
-        android:strokeWidth="7"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M54,64 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0"
+        android:pathData="M54,72 m-4.2,0 a4.2,4.2 0 1,0 8.4,0 a4.2,4.2 0 1,0 -8.4,0"
         android:fillColor="#FFFFFFFF" />
 </vector>
