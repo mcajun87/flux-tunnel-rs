@@ -92,6 +92,14 @@ fun Home(repo: SettingsRepo) {
   var settingsOpen by remember { mutableStateOf(false) }
   var aboutOpen by remember { mutableStateOf(false) }
   val cs0 = MaterialTheme.colorScheme
+  // 系统返回键先退子页面，不要直接退出 App
+  androidx.activity.compose.BackHandler(enabled = nodesOpen || settingsOpen || aboutOpen) {
+    when {
+      aboutOpen -> aboutOpen = false
+      nodesOpen -> nodesOpen = false
+      else -> settingsOpen = false
+    }
+  }
   val bg by androidx.compose.animation.animateColorAsState(
     when (tab) {
       0 -> cs0.surface

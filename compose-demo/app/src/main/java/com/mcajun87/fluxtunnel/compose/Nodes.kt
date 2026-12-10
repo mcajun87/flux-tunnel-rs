@@ -57,8 +57,12 @@ object NodeStore {
 
   /** 拉远程订阅：先解析校验，成功才落盘，避免把坏数据写进去 */
   fun download(ctx: Context, url: String): Pair<Boolean, String> {
+    val u = url.trim()
+    if (!u.startsWith("http://") && !u.startsWith("https://")) {
+      return false to "订阅链接要 http:// 或 https:// 开头"
+    }
     return try {
-      val conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+      val conn = (java.net.URL(u).openConnection() as java.net.HttpURLConnection).apply {
         connectTimeout = 15000
         readTimeout = 25000
         instanceFollowRedirects = true
