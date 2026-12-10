@@ -88,11 +88,12 @@ object Engine {
         return
       }
       val body = NodeStore.rawText(ctx)
-      // 设置页里的 DNS 真正进内核 dns.nameserver：VPN DNS → 直连 DNS → 远程(DoH)
+      // 设置页里的 DNS 真正进内核 dns.nameserver（只用 IP 型解析器：
+      // DoH 在代理未就绪时会解析失败，mihomo 会直接 fatal）
       val sp = ctx.getSharedPreferences("flux.settings", Context.MODE_PRIVATE)
-      val dns = listOf("vpnDns", "directDns", "remoteDns")
+      val dns = listOf("vpnDns", "directDns")
         .map { sp.getString(it, "").orEmpty().trim() }
-        .filter { it.isNotEmpty() }
+        .filter { it.isNotEmpty() && !it.startsWith("http") }
         .distinct()
         .joinToString(",")
       val cfg = NativeBridge.engineAll(body, port, node.idx, dns)

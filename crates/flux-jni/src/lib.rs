@@ -172,8 +172,7 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_buildEn
         "dns": {
             "enable": true,
             "ipv6": false,
-            "nameserver": nameservers,
-            "fallback": ["223.5.5.5", "119.29.29.29"]
+            "nameserver": nameservers
         },
         "proxies": proxies,
         "proxy-groups": [{
