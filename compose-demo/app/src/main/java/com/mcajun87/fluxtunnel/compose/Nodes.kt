@@ -138,12 +138,20 @@ fun NodesScreen(onBack: () -> Unit) {
   var latency by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
   var testing by remember { mutableStateOf(false) }
   var sortByLatency by remember { mutableStateOf(false) }
+  var onlyAlive by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
   val cs = MaterialTheme.colorScheme
 
-  val shown = remember(query, nodes, latency, sortByLatency) {
-    val filtered = if (query.isBlank()) nodes else nodes.filter {
+  val aliveCount = remember(nodes, latency) {
+    nodes.count { (latency[NodeStore.key(it)] ?: 0) > 0 }
+  }
+  val shown = remember(query, nodes, latency, sortByLatency, onlyAlive) {
+    var filtered = if (query.isBlank()) nodes else nodes.filter {
       it.name.contains(query, true) || it.server.contains(query, true)
+    }
+    // “只看可用”按本次测速结果过滤：延迟 <= 0 就是超时/连不通
+    if (onlyAlive && latency.isNotEmpty()) {
+      filtered = filtered.filter { (latency[NodeStore.key(it)] ?: 0) > 0 }
     }
     if (sortByLatency) filtered.sortedBy { latency[NodeStore.key(it)] ?: Int.MAX_VALUE } else filtered
   }
@@ -219,6 +227,13 @@ fun NodesScreen(onBack: () -> Unit) {
         onClick = { sortByLatency = !sortByLatency },
         label = { Text("按延迟排序") }
       )
+      Spacer(Modifier.width(8.dp))
+      FilterChip(
+        selected = onlyAlive,
+        enabled = latency.isNotEmpty(),
+        onClick = { onlyAlive = !onlyAlive },
+        label = { Text(if (latency.isEmpty()) "只看可用" else "只看可用 $aliveCount") }
+      )
       Spacer(Modifier.weight(1f))
       Text(
         if (latency.isEmpty()) "未测速" else "已测 ${latency.size} 个 · " + if (realMode) "走代理实测" else "仅服务器握手",
@@ -288,6 +303,7 @@ fun shortProto(p: String): String = when (p.uppercase()) {
   "TROJAN" -> "TR"
   "HYSTERIA2", "HY2" -> "HY"
   "TUIC" -> "TU"
+  "ANYTLS" -> "AT"
   else -> p.take(2)
 }
 

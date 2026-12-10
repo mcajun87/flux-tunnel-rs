@@ -153,6 +153,7 @@ fn parse_clash_yaml(text: &str, subscription_id: &str) -> ParseOutcome {
             "trojan" => Protocol::Trojan,
             "hysteria2" | "hy2" => Protocol::Hysteria2,
             "tuic" => Protocol::Tuic,
+            "anytls" => Protocol::AnyTls,
             "wireguard" => Protocol::Wireguard,
             "socks5" | "socks" => Protocol::Socks5,
             "http" => Protocol::Http,
@@ -246,6 +247,7 @@ pub fn parse_uri(uri: &str) -> Result<ParsedNode, ParseError> {
         "trojan" => parse_trojan(uri),
         "hysteria2" | "hy2" => parse_hysteria2(uri),
         "tuic" => parse_tuic(uri),
+        "anytls" => parse_anytls(uri),
         "wireguard" | "wg" => parse_wireguard(uri),
         "socks5" | "socks" => parse_socks5(uri),
         "http" | "https" => parse_http(uri),
@@ -845,6 +847,56 @@ fn parse_trojan(uri: &str) -> Result<ParsedNode, ParseError> {
         raw: uri.to_string(),
         clash: Some(Value::Object(map)),
         fingerprint: fingerprint(Protocol::Trojan, &server, port, &password),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// AnyTLS (anytls://password@host:port?insecure=1&sni=host#name)
+// ---------------------------------------------------------------------------
+
+fn parse_anytls(uri: &str) -> Result<ParsedNode, ParseError> {
+    let url = Url::parse(uri).map_err(|_| ParseError::Invalid)?;
+    let server = url
+        .host_str()
+        .map(|h| h.trim_matches(['[', ']']).to_string())
+        .ok_or(ParseError::Missing("server"))?;
+    let port = ensure_port(url.port().unwrap_or(443))?;
+    // AnyTLS 的口令就是 URI 的 userinfo；有些源写成 host:port 前不带 @，这里不做兼容，
+    // 缺口令直接报错，免得生成一个必然连不上的节点。
+    let password = percent_decode(url.username());
+    if password.is_empty() {
+        return Err(ParseError::Missing("password"));
+    }
+    let name = fragment_name(uri).unwrap_or_else(|| format!("{server}:{port}"));
+    let query = raw_query(uri);
+
+    let mut map = proxy_base("anytls", &server, port, &name);
+    set(&mut map, "password", json!(password));
+    set(&mut map, "udp", json!(true));
+    let sni = q1(&query, "sni")
+        .or_else(|| q1(&query, "peer"))
+        .unwrap_or(&server);
+    if !sni.is_empty() {
+        set(&mut map, "sni", json!(sni));
+    }
+    let insecure = q1(&query, "insecure")
+        .or_else(|| q1(&query, "allowInsecure"))
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if insecure {
+        set(&mut map, "skip-cert-verify", json!(true));
+    }
+    let fp = q1(&query, "fp").unwrap_or("chrome");
+    set(&mut map, "client-fingerprint", json!(fp));
+
+    Ok(ParsedNode {
+        name,
+        protocol: Protocol::AnyTls,
+        server: server.clone(),
+        port,
+        raw: uri.to_string(),
+        clash: Some(Value::Object(map)),
+        fingerprint: fingerprint(Protocol::AnyTls, &server, port, &password),
     })
 }
 
