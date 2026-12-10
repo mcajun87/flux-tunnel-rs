@@ -94,6 +94,19 @@ fun Home(repo: SettingsRepo) {
   var aboutOpen by remember { mutableStateOf(false) }
   var connsOpen by remember { mutableStateOf(false) }
   val cs0 = MaterialTheme.colorScheme
+  // 订阅自动更新：超过 12 小时没更新过就在后台拉一次（节点会过期，不能等用户手点）
+  val appCtx = androidx.compose.ui.platform.LocalContext.current
+  LaunchedEffect(Unit) {
+    val due = System.currentTimeMillis() - repo.lastSubUpdate > 12L * 3600 * 1000
+    if (repo.subUrl.isBlank() || !due) return@LaunchedEffect
+    withContext(Dispatchers.IO) {
+      val (ok, _) = NodeStore.download(appCtx, repo.subUrl)
+      if (ok) {
+        NodeStore.reload(appCtx)
+        repo.markSubUpdated()
+      }
+    }
+  }
   // 系统返回键先退子页面，不要直接退出 App
   androidx.activity.compose.BackHandler(enabled = nodesOpen || settingsOpen || aboutOpen || connsOpen) {
     when {

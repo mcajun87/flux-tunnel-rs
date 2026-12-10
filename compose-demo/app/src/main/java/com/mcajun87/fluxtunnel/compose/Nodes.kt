@@ -192,7 +192,8 @@ fun NodesScreen(onBack: () -> Unit) {
       Column(Modifier.weight(1f)) {
         Text("节点", style = MaterialTheme.typography.headlineSmall)
         Text(
-          "${nodes.size} 个 · 内置订阅 · " + if (NativeBridge.loaded) "Rust ${NativeBridge.coreVersion()}" else "Kotlin 兜底",
+          "${nodes.size} 个 · " + (if (NodeStore.hasCustom(ctx)) "自定义订阅" else "内置订阅") + " · " +
+            if (NativeBridge.loaded) "Rust ${NativeBridge.coreVersion()}" else "Kotlin 兜底",
           style = MaterialTheme.typography.bodySmall,
           color = cs.onSurfaceVariant
         )

@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -55,6 +56,14 @@ class SettingsRepo(ctx: Context) {
   // 默认订阅源：内置节点会过期，留一个能“更新”就拉到新节点的地址
   var subUrl by mutableStateOf(sp.getString("subUrl", DEFAULT_SUB) ?: DEFAULT_SUB)
     private set
+  /** 上次成功更新订阅的时间，0 表示从未更新 */
+  var lastSubUpdate by mutableStateOf(sp.getLong("lastSubUpdate", 0L))
+    private set
+  /** 分应用代理：全部应用 / 仅代理选中 / 绕过选中 */
+  var appMode by mutableStateOf(sp.getString("appMode", "全部应用") ?: "全部应用")
+    private set
+  var appList by mutableStateOf(sp.getStringSet("appList", emptySet())?.toSet() ?: emptySet())
+    private set
 
   fun updateTheme(v: String) { themeMode = v; sp.edit().putString("theme", v).apply() }
   fun updateMonet(v: Boolean) { monet = v; sp.edit().putBoolean("monet", v).apply() }
@@ -68,7 +77,29 @@ class SettingsRepo(ctx: Context) {
   fun updateLocalPort(v: String) { localPort = v; sp.edit().putString("localPort", v).apply() }
   fun updateSniffing(v: Boolean) { sniffing = v; sp.edit().putBoolean("sniffing", v).apply() }
   fun updateRouteOnly(v: Boolean) { routeOnly = v; sp.edit().putBoolean("routeOnly", v).apply() }
-  fun updateSubUrl(v: String) { subUrl = v; sp.edit().putString("subUrl", v).apply() }
+  fun updateSubUrl(v: String) {
+    subUrl = v
+    lastSubUpdate = 0L
+    sp.edit().putString("subUrl", v).putLong("lastSubUpdate", 0L).apply()
+  }
+
+  fun markSubUpdated() {
+    val t = System.currentTimeMillis()
+    lastSubUpdate = t
+    sp.edit().putLong("lastSubUpdate", t).apply()
+  }
+
+  fun updateAppMode(v: String) {
+    appMode = v
+    sp.edit().putString("appMode", v).apply()
+  }
+
+  fun toggleApp(pkg: String) {
+    val s = appList.toMutableSet()
+    if (!s.add(pkg)) s.remove(pkg)
+    appList = s
+    sp.edit().putStringSet("appList", s).apply()
+  }
 }
 
 /** 下拉：点开 bottom sheet 选一个 */
@@ -190,6 +221,15 @@ private fun SettingGroup(title: String, content: @Composable ColumnScope.() -> U
 
 @Composable
 fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
+  var appsOpen by remember { mutableStateOf(false) }
+  val ctxS = LocalContext.current
+  val scopeS = rememberCoroutineScope()
+  var subMsg by remember { mutableStateOf<String?>(null) }
+  androidx.activity.compose.BackHandler(enabled = appsOpen) { appsOpen = false }
+  if (appsOpen) {
+    AppProxyScreen(repo) { appsOpen = false }
+    return
+  }
   Column(
     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)
   ) {
@@ -236,9 +276,55 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
     SettingGroup("代理与测速") {
       TextRow("订阅链接", repo.subUrl, "Clash / V2Ray，留空用内置", shown = repo.subUrl.ifBlank { "未设置" }) { repo.updateSubUrl(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      Row(
+        Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Column(Modifier.weight(1f)) {
+          Text("订阅更新", style = MaterialTheme.typography.bodyLarge)
+          Text(
+            subMsg ?: ("上次 " + fmtWhen(repo.lastSubUpdate) + " · 超过 12 小时自动更新"),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+        TextButton(
+          onClick = {
+            subMsg = "更新中…"
+            scopeS.launch {
+              val (ok, msg) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                NodeStore.download(ctxS, repo.subUrl).also { if (it.first) { NodeStore.reload(ctxS); repo.markSubUpdated() } }
+              }
+              subMsg = (if (ok) "已更新 " else "更新失败：") + msg
+            }
+          }
+        ) { Text("立即更新", color = MaterialTheme.colorScheme.primary) }
+      }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      Row(
+        Modifier.fillMaxWidth().padding(vertical = 14.dp).clickable { appsOpen = true },
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Column(Modifier.weight(1f)) {
+          Text("分应用代理", style = MaterialTheme.typography.bodyLarge)
+          Text(
+            repo.appMode + if (repo.appList.isEmpty()) "" else " · 已选 ${repo.appList.size} 个",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       TextRow("本地监听端口", repo.localPort, "默认 10808", numeric = true) { repo.updateLocalPort(it) }
     }
 
     Spacer(Modifier.height(24.dp))
   }
+}
+
+/** 上次更新时间的人话版本 */
+private fun fmtWhen(ts: Long): String {
+  if (ts <= 0L) return "从未更新"
+  return java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(ts))
 }
