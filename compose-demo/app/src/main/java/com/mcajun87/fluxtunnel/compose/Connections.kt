@@ -30,11 +30,15 @@ data class Conn(
   val started: String
 )
 
+data class ConnSnapshot(val conns: List<Conn>, val down: Long, val up: Long)
+
 object ConnStore {
-  /** 从 mihomo /connections 读实时连接；内核没跑返回 null */
-  fun list(max: Int = 200): List<Conn>? {
+  /** 从 mihomo /connections 读实时连接与累计流量；内核没跑返回 null */
+  fun snap(max: Int = 200): ConnSnapshot? {
     val o = Controller.getJson("/connections") ?: return null
-    val arr = o.optJSONArray("connections") ?: return emptyList()
+    val arr = o.optJSONArray("connections") ?: return ConnSnapshot(emptyList(), 0, 0)
+    val down = o.optLong("downloadTotal", 0)
+    val up = o.optLong("uploadTotal", 0)
     val out = ArrayList<Conn>(arr.length())
     for (i in 0 until arr.length()) {
       val c = arr.optJSONObject(i) ?: continue
@@ -67,7 +71,7 @@ object ConnStore {
       )
       if (out.size >= max) break
     }
-    return out.sortedByDescending { it.up + it.down }
+    return ConnSnapshot(out.sortedByDescending { it.up + it.down }, down, up)
   }
 }
 
@@ -77,17 +81,23 @@ fun ConnectionsScreen(onBack: () -> Unit) {
   val cs = MaterialTheme.colorScheme
   var conns by remember { mutableStateOf<List<Conn>>(emptyList()) }
   var live by remember { mutableStateOf(false) }
+  var down by remember { mutableStateOf(0L) }
+  var up by remember { mutableStateOf(0L) }
   var tick by remember { mutableStateOf(0L) }
   LaunchedEffect(Unit) {
     while (true) {
-      val r = withContext(Dispatchers.IO) { runCatching { ConnStore.list() }.getOrNull() }
+      val r = withContext(Dispatchers.IO) { runCatching { ConnStore.snap() }.getOrNull() }
       withContext(Dispatchers.Main) {
         if (r != null) {
-          conns = r
+          conns = r.conns
+          down = r.down
+          up = r.up
           live = true
         } else {
           live = false
           conns = emptyList()
+          down = 0
+          up = 0
         }
         tick = System.currentTimeMillis()
       }
@@ -100,8 +110,10 @@ fun ConnectionsScreen(onBack: () -> Unit) {
       Column(Modifier.weight(1f)) {
         Text("连接", style = MaterialTheme.typography.headlineSmall)
         Text(
-          if (live) "${conns.size} 条活动连接 · 2s 刷新" else "内核未运行 · 启动后这里显示实时连接",
-          style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+          if (live) "${conns.size} 条活动 · 累计 ↓${fmtBytes(down)} ↑${fmtBytes(up)}"
+          else "内核未运行 · 启动后这里显示实时连接",
+          style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant,
+          maxLines = 1, overflow = TextOverflow.Ellipsis
         )
       }
       Text(
