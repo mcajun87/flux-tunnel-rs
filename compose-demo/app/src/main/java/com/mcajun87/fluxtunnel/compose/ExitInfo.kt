@@ -75,7 +75,8 @@ fun ExitScreen(onBack: () -> Unit) {
   var info by remember { mutableStateOf<ExitInfo?>(null) }
   var err by remember { mutableStateOf<String?>(null) }
   var tick by remember { mutableStateOf(0) }
-  val port = remember { SettingsRepo(androidx.compose.ui.platform.LocalContext.current).localPort.toIntOrNull() ?: 10808 }
+  val ctx = androidx.compose.ui.platform.LocalContext.current
+  val port = remember { SettingsRepo(ctx).localPort.toIntOrNull() ?: 10808 }
   val running = Engine.running
 
   LaunchedEffect(tick, running) {
