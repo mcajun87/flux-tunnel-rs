@@ -18,7 +18,6 @@ object Engine {
   /** 内核启动时刻（uptime 用），0 = 未启动 */
   var startedAt by mutableStateOf(0L)
     private set
-    private set
   var busy by mutableStateOf(false)
     private set
   var message by mutableStateOf("未运行")
