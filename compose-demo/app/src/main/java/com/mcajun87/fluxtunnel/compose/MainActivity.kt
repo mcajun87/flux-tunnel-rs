@@ -92,7 +92,6 @@ fun Home(repo: SettingsRepo) {
   var nodesOpen by remember { mutableStateOf(false) }
   var settingsOpen by remember { mutableStateOf(false) }
   var aboutOpen by remember { mutableStateOf(false) }
-  val up = fmtDur(if (upTick > 0 && Engine.startedAt > 0) upTick - Engine.startedAt else 0)
   val cs0 = MaterialTheme.colorScheme
   // 系统返回键先退子页面，不要直接退出 App
   androidx.activity.compose.BackHandler(enabled = nodesOpen || settingsOpen || aboutOpen) {
@@ -167,6 +166,7 @@ fun Dashboard(repo: SettingsRepo) {
   }
   // 运行时长：内核一启动就每秒刷新（即使隧道还没接管也能看到）
   var upTick by remember { mutableLongStateOf(0L) }
+  val up = fmtDur(if (upTick > 0 && Engine.startedAt > 0) upTick - Engine.startedAt else 0)
   LaunchedEffect(Engine.running) {
     while (Engine.running) {
       upTick = System.currentTimeMillis()
