@@ -151,15 +151,14 @@ fun ConnectionsScreen(onBack: () -> Unit) {
                 Text(c.host, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(c.dest, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
-              Text("↑${fmtBytes(c.up)} ↓${fmtBytes(c.down)}", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
             }
-            if (c.chain.isNotEmpty() || c.rule.isNotEmpty()) {
-              Spacer(Modifier.height(6.dp))
-              Text(
-                listOf(c.rule, c.chain).filter { it.isNotEmpty() }.joinToString("  ·  "),
-                style = MaterialTheme.typography.labelSmall, color = cs.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis
-              )
-            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+              listOf(c.rule, c.chain, "↑${fmtBytes(c.up)} ↓${fmtBytes(c.down)}")
+                .filter { it.isNotEmpty() }
+                .joinToString("  ·  "),
+              style = MaterialTheme.typography.labelSmall, color = cs.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
           }
         }
       }
