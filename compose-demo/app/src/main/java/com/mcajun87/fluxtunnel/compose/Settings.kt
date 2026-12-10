@@ -1,4 +1,4 @@
-﻿package com.mcajun87.fluxtunnel.compose
+package com.mcajun87.fluxtunnel.compose
 
 import android.content.Context
 import androidx.compose.foundation.clickable
@@ -59,11 +59,32 @@ class SettingsRepo(ctx: Context) {
   /** 上次成功更新订阅的时间，0 表示从未更新 */
   var lastSubUpdate by mutableStateOf(sp.getLong("lastSubUpdate", 0L))
     private set
-  /** 分应用代理：全部应用 / 仅代理选中 / 绕过选中 */
-  var appMode by mutableStateOf(sp.getString("appMode", "全部应用") ?: "全部应用")
+  /** 分应用代理：启用分应用 + 绕行模式（照 v2rayNG 语义，两个独立开关） */
+  var appEnabled by mutableStateOf(
+    sp.getBoolean("appEnabled", (sp.getString("appMode", "全部应用") ?: "全部应用") != "全部应用")
+  )
+    private set
+  var appBypass by mutableStateOf(
+    sp.getBoolean("appBypass", sp.getString("appMode", "") == "绕过选中")
+  )
     private set
   var appList by mutableStateOf(sp.getStringSet("appList", emptySet())?.toSet() ?: emptySet())
     private set
+
+  fun updateAppEnabled(v: Boolean) {
+    appEnabled = v
+    sp.edit().putBoolean("appEnabled", v).apply()
+  }
+
+  fun updateAppBypass(v: Boolean) {
+    appBypass = v
+    sp.edit().putBoolean("appBypass", v).apply()
+  }
+
+  fun setAppList(pkgs: Set<String>) {
+    appList = pkgs
+    sp.edit().putStringSet("appList", pkgs).apply()
+  }
 
   fun updateTheme(v: String) { themeMode = v; sp.edit().putString("theme", v).apply() }
   fun updateMonet(v: Boolean) { monet = v; sp.edit().putBoolean("monet", v).apply() }
@@ -90,8 +111,12 @@ class SettingsRepo(ctx: Context) {
   }
 
   fun updateAppMode(v: String) {
-    appMode = v
-    sp.edit().putString("appMode", v).apply()
+    when (v) {
+      "全部应用" -> { updateAppEnabled(false); updateAppBypass(false) }
+      "仅代理选中" -> { updateAppEnabled(true); updateAppBypass(false) }
+      "绕过选中" -> { updateAppEnabled(true); updateAppBypass(true) }
+    }
+    sp.edit().remove("appMode").apply()
   }
 
   fun toggleApp(pkg: String) {
@@ -308,7 +333,8 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
         Column(Modifier.weight(1f)) {
           Text("分应用代理", style = MaterialTheme.typography.bodyLarge)
           Text(
-            repo.appMode + if (repo.appList.isEmpty()) "" else " · 已选 ${repo.appList.size} 个",
+            (if (!repo.appEnabled) "全部应用" else if (repo.appBypass) "绕行模式" else "常规模式") +
+              (if (repo.appList.isEmpty()) "" else " · 已选 ${repo.appList.size} 个"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )

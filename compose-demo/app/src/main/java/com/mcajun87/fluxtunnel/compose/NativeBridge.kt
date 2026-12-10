@@ -73,7 +73,8 @@ object NativeBridge {
           protocol = o.optString("protocol", "unknown").uppercase(),
           server = o.optString("server", "—"),
           port = o.optInt("port", 0),
-          idx = i
+          idx = i,
+          raw = o.optString("raw", "")
         )
       )
     }

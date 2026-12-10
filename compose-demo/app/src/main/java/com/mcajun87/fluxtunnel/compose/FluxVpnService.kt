@@ -112,17 +112,20 @@ class FluxVpnService : VpnService() {
       .addDnsServer(TUN_DNS)
       .setBlocking(false)
 
-    // 分应用代理：本应用自己（含 mihomo 内核进程）必须排除在 tun 之外，
+    // 分应用代理（照 v2rayNG）：本应用自己（含 mihomo 内核进程）必须排除在 tun 之外，
     // 否则内核连节点服务器的流量会被自己抓回来，形成回环。
     val sp = getSharedPreferences("flux.settings", MODE_PRIVATE)
-    val appMode = sp.getString("appMode", "全部应用") ?: "全部应用"
+    val appEnabled = sp.getBoolean("appEnabled", false)
+    val appBypass = sp.getBoolean("appBypass", false)
     val picked = sp.getStringSet("appList", emptySet())?.toSet().orEmpty()
     when {
-      appMode == "仅代理选中" && picked.isNotEmpty() -> picked.forEach { pkg ->
+      // 勾选的走代理，未勾选直连；没勾任何应用 = 全部直连
+      appEnabled && !appBypass && picked.isNotEmpty() -> picked.forEach { pkg ->
         runCatching { builder.addAllowedApplication(pkg) }
           .onFailure { Log.w(TAG, "允许 $pkg 失败：$it") }
       }
-      appMode == "绕过选中" && picked.isNotEmpty() -> {
+      // 勾选的直连，其余走代理
+      appEnabled && appBypass && picked.isNotEmpty() -> {
         runCatching { builder.addDisallowedApplication(packageName) }
         picked.forEach { pkg ->
           runCatching { builder.addDisallowedApplication(pkg) }
@@ -132,7 +135,7 @@ class FluxVpnService : VpnService() {
       else -> runCatching { builder.addDisallowedApplication(packageName) }
         .onFailure { Log.w(TAG, "排除自身失败：$it") }
     }
-    Log.i(TAG, "appMode=$appMode picked=${picked.size}")
+    Log.i(TAG, "appEnabled=$appEnabled bypass=$appBypass picked=${picked.size}")
 
     val desc: ParcelFileDescriptor? = runCatching { builder.establish() }
       .onFailure { Log.e(TAG, "establish 失败：$it") }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,7 +33,9 @@ data class NodeItem(
   val protocol: String,
   val server: String,
   val port: Int = 0,
-  val idx: Int = -1
+  val idx: Int = -1,
+  /** 原始订阅行，导出剪贴板与回写订阅用 */
+  val raw: String = ""
 )
 
 /** 全局选中的节点（单例，够用到接内核为止） */
@@ -80,6 +83,17 @@ object NodeStore {
     } catch (e: Exception) {
       false to (e.message ?: "网络错误")
     }
+  }
+
+  /** 回写订阅正文（去重、删无效配置用）：统一落到 files/sub.txt */
+  fun save(ctx: Context, lines: List<String>): Boolean {
+    val body = lines.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+    if (body.length < 20) return false
+    return runCatching {
+      java.io.File(ctx.filesDir, "sub.txt").writeText(body)
+      cache = null
+      true
+    }.getOrDefault(false)
   }
 
   /** 优先走 Rust（内含 base64/订阅格式的完整解析），失败才退回 Kotlin 简易解析。 */
@@ -133,12 +147,15 @@ object NodeStore {
 @Composable
 fun NodesScreen(onBack: () -> Unit) {
   val ctx = androidx.compose.ui.platform.LocalContext.current
-  val nodes = remember { NodeStore.load(ctx) }
+  var nodes by remember { mutableStateOf(NodeStore.load(ctx)) }
   var query by remember { mutableStateOf("") }
   var latency by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
   var testing by remember { mutableStateOf(false) }
   var sortByLatency by remember { mutableStateOf(false) }
   var onlyAlive by remember { mutableStateOf(false) }
+  var menuOpen by remember { mutableStateOf(false) }
+  var hint by remember { mutableStateOf<String?>(null) }
+  val cb = androidx.compose.ui.platform.LocalClipboardManager.current
   val scope = rememberCoroutineScope()
   val cs = MaterialTheme.colorScheme
 
@@ -158,21 +175,23 @@ fun NodesScreen(onBack: () -> Unit) {
 
   val realMode = Engine.running
 
-  fun runTest() {
+  fun runTest(tcpOnly: Boolean = false) {
     if (testing) return
     testing = true
+    hint = null
     scope.launch {
-      // 内核在跑：走 /proxies/{name}/delay，测的是“这个节点能不能真的出网”；
-      // 内核没跑：只能做服务器 TCP 握手，测的是“服务器端口通不通”。
+      // 真连接测速：走 /proxies/{name}/delay，测的是“这个节点能不能真的出网”；
+      // TCPing：只做服务器 TCP 握手，内核没跑或只想看端口通不通时用。
+      val deep = Engine.running && !tcpOnly
       val sem = Semaphore(12)
       val results = Collections.synchronizedMap(HashMap<String, Int>())
       withContext(Dispatchers.IO) {
         nodes.mapNotNull { n ->
-          val clashName = if (realMode) Engine.clashName(n.idx) else null
-          if (realMode && clashName == null) null
+          val clashName = if (deep) Engine.clashName(n.idx) else null
+          if (deep && clashName == null) null
           else async {
             sem.withPermit {
-              val ms = if (realMode)
+              val ms = if (deep)
                 Controller.delay(clashName!!, timeoutMs = 3000).toInt()
               else
                 NativeBridge.ping(n.server, n.port, 2500)
@@ -183,6 +202,7 @@ fun NodesScreen(onBack: () -> Unit) {
       }
       latency = HashMap(results)
       testing = false
+      if (tcpOnly && Engine.running) hint = "TCPing 只测端口，能不能出网请看「真连接测速」"
       // 测完顺手把最快的可用节点选上：免得上来的默认节点是死的，连上却不出网
       if (AppState.selected == null) {
         val best = nodes.minByOrNull { latency[NodeStore.key(it)]?.takeIf { ms -> ms > 0 } ?: Int.MAX_VALUE }
@@ -192,6 +212,41 @@ fun NodesScreen(onBack: () -> Unit) {
         }
       }
     }
+  }
+
+  fun afterEdit(fresh: List<NodeItem>) {
+    nodes = fresh
+    latency = emptyMap()
+    onlyAlive = false
+  }
+
+  fun dropInvalid() {
+    if (latency.isEmpty()) { hint = "先测一次速，才知道哪些是无效的"; return }
+    val keep = nodes.filter { (latency[NodeStore.key(it)] ?: 0) > 0 }
+    if (keep.isEmpty()) { hint = "这次测速全部不通，没敢删"; return }
+    val removed = nodes.size - keep.size
+    NodeStore.save(ctx, keep.map { it.raw })
+    afterEdit(NodeStore.reload(ctx))
+    hint = "已删除 $removed 个无效节点，剩 ${keep.size} 个"
+  }
+
+  fun dropDuplicates() {
+    val seen = HashSet<String>()
+    val keep = nodes.filter { n ->
+      val k = n.raw.substringBefore("#").trim().lowercase()
+      if (k.isEmpty()) true else seen.add(k)
+    }
+    if (keep.size == nodes.size) { hint = "没有重复配置"; return }
+    NodeStore.save(ctx, keep.map { it.raw })
+    afterEdit(NodeStore.reload(ctx))
+    hint = "去重完成：删掉 ${nodes.size - keep.size} 个重复项"
+  }
+
+  fun exportCurrent() {
+    val text = shown.joinToString("\n") { it.raw.ifBlank { "${it.protocol.lowercase()}://${it.server}:${it.port}#${it.name}" } }
+    if (text.isBlank()) { hint = "没有可导出的节点"; return }
+    cb.setText(androidx.compose.ui.text.AnnotatedString(text))
+    hint = "已复制 ${shown.size} 条到剪贴板"
   }
 
   Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -210,6 +265,32 @@ fun NodesScreen(onBack: () -> Unit) {
         if (testing) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         else Text("测速", color = cs.primary, style = MaterialTheme.typography.titleSmall)
       }
+      Box {
+        IconButton(onClick = { menuOpen = true }) {
+          Icon(Icons.Filled.MoreVert, contentDescription = "更多")
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+          DropdownMenuItem(
+            text = { Text("真连接测速") },
+            enabled = Engine.running,
+            onClick = { menuOpen = false; runTest(tcpOnly = false) }
+          )
+          DropdownMenuItem(
+            text = { Text("测试 TCP 延迟 (TCPing)") },
+            onClick = { menuOpen = false; runTest(tcpOnly = true) }
+          )
+          HorizontalDivider()
+          DropdownMenuItem(text = { Text("删除重复配置") }, onClick = { menuOpen = false; dropDuplicates() })
+          DropdownMenuItem(text = { Text("删除无效配置") }, onClick = { menuOpen = false; dropInvalid() })
+          DropdownMenuItem(text = { Text("导出至剪贴板") }, onClick = { menuOpen = false; exportCurrent() })
+        }
+      }
+    }
+    if (hint != null) {
+      Text(
+        hint!!, style = MaterialTheme.typography.labelMedium, color = cs.primary,
+        modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+      )
     }
     Spacer(Modifier.height(4.dp))
     OutlinedTextField(

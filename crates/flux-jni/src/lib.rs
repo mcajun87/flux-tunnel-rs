@@ -61,6 +61,8 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_parseNo
                 "server": n.server,
                 "port": n.port,
                 "engine": n.protocol.engine_supported(),
+                // 原始 URI：导出剪贴板 / 删除无效配置要靠它回写订阅
+                "raw": n.raw,
             })
         })
         .collect();
