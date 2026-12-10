@@ -107,7 +107,7 @@ fun NodesScreen(onBack: () -> Unit) {
     scope.launch {
       // 内核在跑：走 /proxies/{name}/delay，测的是“这个节点能不能真的出网”；
       // 内核没跑：只能做服务器 TCP 握手，测的是“服务器端口通不通”。
-      val sem = Semaphore(if (realMode) 6 else 12)
+      val sem = Semaphore(12)
       val results = Collections.synchronizedMap(HashMap<String, Int>())
       withContext(Dispatchers.IO) {
         nodes.mapNotNull { n ->
@@ -116,7 +116,7 @@ fun NodesScreen(onBack: () -> Unit) {
           else async {
             sem.withPermit {
               val ms = if (realMode)
-                Controller.delay(clashName!!, timeoutMs = 5000).toInt()
+                Controller.delay(clashName!!, timeoutMs = 3000).toInt()
               else
                 NativeBridge.ping(n.server, n.port, 2500)
               results[NodeStore.key(n)] = ms
