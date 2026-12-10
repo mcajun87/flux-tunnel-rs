@@ -52,6 +52,9 @@ jobs:
             https://github.com/heiher/hev-socks5-tunnel \
             compose-demo/app/src/main/cpp/hev
           cd compose-demo/app/src/main/cpp/tun
+          # 去掉 hev 自带的 JNI 包装（它会把 JNI_OnLoad 注册到 hev.htproxy.TProxyService，
+          # 找不到类就 abort），我们用自己的 flux_tun 桥
+          rm -f ../hev/src/hev-jni.c ../hev/src/hev-jni.h
           "$NDK/ndk-build" NDK_PROJECT_PATH="$PWD" APP_ABI=arm64-v8a APP_PLATFORM=android-26
           ls -l libs/arm64-v8a
           cp libs/arm64-v8a/libflux_tun.so libs/arm64-v8a/libhev-socks5-tunnel.so ../../jniLibs/arm64-v8a/
