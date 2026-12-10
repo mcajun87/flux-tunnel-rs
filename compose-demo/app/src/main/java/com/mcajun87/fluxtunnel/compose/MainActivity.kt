@@ -160,15 +160,26 @@ fun Dashboard(repo: SettingsRepo) {
   val ctx = LocalContext.current
   val scope = rememberCoroutineScope()
   var hint by remember { mutableStateOf<String?>(null) }
+  var deadHint by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(Unit) { Engine.refresh(ctx) }
 
   // 隧道在跑就每秒刷一次真实上下行
   LaunchedEffect(Tunnel.active) {
     if (Tunnel.active) hint = null
+    var noDown = 0
     while (Tunnel.active) {
       Tunnel.tick()
+      // 接管了却一直收不到数据 = 节点只连不转发，如实说出来，别假装在跑
+      if (Tunnel.downBytes == 0L) {
+        noDown++
+        if (noDown == 12) deadHint = "已接管但 12s 没有下行数据：这个节点连不通，去「节点」换一个"
+      } else {
+        noDown = 0
+        deadHint = null
+      }
       delay(1000)
     }
+    deadHint = null
   }
   // 运行时长：内核一启动就每秒刷新（即使隧道还没接管也能看到）
   var upTick by remember { mutableLongStateOf(0L) }
@@ -272,7 +283,7 @@ fun Dashboard(repo: SettingsRepo) {
         Column(Modifier.weight(1f)) {
           Text(AppState.selected?.name ?: "未选择节点", style = MaterialTheme.typography.titleMedium, maxLines = 1)
           Text(
-            hint ?: Tunnel.error ?: when {
+            hint ?: deadHint ?: Tunnel.error ?: when {
               AppState.selected == null -> "点开「节点」挑一个开始"
               Tunnel.active -> "SOCKS ${Engine.port} · 下行 ${fmtBytes(Tunnel.downRate)}/s"
               Engine.running -> "${AppState.selected!!.protocol} · ${AppState.selected!!.server}:${AppState.selected!!.port}"

@@ -44,6 +44,8 @@ class FluxVpnService : VpnService() {
   }
 
   private var fd = -1
+  /** 必须留住 PFD：detachFd 后 fd 再也关不掉，tun 会一直挂在系统里抢路由 */
+  private var pfd: ParcelFileDescriptor? = null
   private var dns = "1.1.1.1"
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -123,7 +125,8 @@ class FluxVpnService : VpnService() {
       stopSelf()
       return
     }
-    fd = desc.detachFd()
+    pfd = desc
+    fd = desc.fd
 
     val cfg = buildString {
       append("tunnel:\n  mtu: ").append(mtu).append("\n  ipv4: 172.19.0.1\n")
@@ -146,6 +149,10 @@ class FluxVpnService : VpnService() {
 
   private fun shutdown() {
     Tunnel.stop()
+    // 先停隧道线程，再关 PFD：关掉它系统才会拆除 tun 接口和它带的全量路由，
+    // 否则接口会一直留着（表现为“断开后依然没网 / 再连一次流量走死接口”）。
+    runCatching { pfd?.close() }.onFailure { Log.w(TAG, "关闭 tun fd 失败：$it") }
+    pfd = null
     fd = -1
     runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     stopSelf()

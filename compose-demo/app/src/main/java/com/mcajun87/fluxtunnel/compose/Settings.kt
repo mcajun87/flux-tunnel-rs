@@ -21,6 +21,11 @@ import kotlinx.coroutines.launch
 
 /** 全部设置的真实存储（SharedPreferences，够用且无依赖） */
 class SettingsRepo(ctx: Context) {
+  companion object {
+    const val DEFAULT_SUB =
+      "https://gh-proxy.com/raw.githubusercontent.com/ripaojiedian/freenode/main/sub"
+  }
+
   private val sp = ctx.getSharedPreferences("flux.settings", Context.MODE_PRIVATE)
 
   var themeMode by mutableStateOf(sp.getString("theme", "跟随系统") ?: "跟随系统")
@@ -47,7 +52,8 @@ class SettingsRepo(ctx: Context) {
     private set
   var routeOnly by mutableStateOf(sp.getBoolean("routeOnly", false))
     private set
-  var subUrl by mutableStateOf(sp.getString("subUrl", "") ?: "")
+  // 默认订阅源：内置节点会过期，留一个能“更新”就拉到新节点的地址
+  var subUrl by mutableStateOf(sp.getString("subUrl", DEFAULT_SUB) ?: DEFAULT_SUB)
     private set
 
   fun updateTheme(v: String) { themeMode = v; sp.edit().putString("theme", v).apply() }

@@ -175,6 +175,14 @@ fun NodesScreen(onBack: () -> Unit) {
       }
       latency = HashMap(results)
       testing = false
+      // 测完顺手把最快的可用节点选上：免得上来的默认节点是死的，连上却不出网
+      if (AppState.selected == null) {
+        val best = nodes.minByOrNull { latency[NodeStore.key(it)]?.takeIf { ms -> ms > 0 } ?: Int.MAX_VALUE }
+        if (best != null && (latency[NodeStore.key(best)] ?: 0) > 0) {
+          AppState.selected = best
+          if (Engine.running) withContext(Dispatchers.IO) { Engine.select(best) }
+        }
+      }
     }
   }
 
