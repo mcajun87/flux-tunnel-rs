@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
+import androidx.compose.ui.text.style.TextOverflow
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -91,6 +92,7 @@ fun Home(repo: SettingsRepo) {
   var nodesOpen by remember { mutableStateOf(false) }
   var settingsOpen by remember { mutableStateOf(false) }
   var aboutOpen by remember { mutableStateOf(false) }
+  val up = fmtDur(if (upTick > 0 && Engine.startedAt > 0) upTick - Engine.startedAt else 0)
   val cs0 = MaterialTheme.colorScheme
   // 系统返回键先退子页面，不要直接退出 App
   androidx.activity.compose.BackHandler(enabled = nodesOpen || settingsOpen || aboutOpen) {
@@ -248,9 +250,9 @@ fun Dashboard(repo: SettingsRepo) {
     Column(Modifier.padding(18.dp)) {
       StatusPill(
         when {
-          Tunnel.active -> "已接管"
+          Tunnel.active -> "已接管 " + up
           Engine.busy -> "启动中"
-          Engine.running -> "内核运行中"
+          Engine.running -> "已就绪 " + up
           else -> "未运行"
         },
         Tunnel.active || Engine.running
@@ -266,13 +268,14 @@ fun Dashboard(repo: SettingsRepo) {
           Text(
             hint ?: Tunnel.error ?: when {
               AppState.selected == null -> "点开「节点」挑一个开始"
-              Tunnel.active -> "已接管 ${fmtDur(if (upTick > 0 && Engine.startedAt > 0) upTick - Engine.startedAt else 0)} · SOCKS ${Engine.port} · 下行 ${fmtBytes(Tunnel.downRate)}/s"
-              Engine.running -> "内核已就绪 ${fmtDur(if (upTick > 0 && Engine.startedAt > 0) upTick - Engine.startedAt else 0)} · ${AppState.selected!!.server}:${AppState.selected!!.port}"
+              Tunnel.active -> "SOCKS ${Engine.port} · 下行 ${fmtBytes(Tunnel.downRate)}/s"
+              Engine.running -> "${AppState.selected!!.protocol} · ${AppState.selected!!.server}:${AppState.selected!!.port}"
               else -> "${AppState.selected!!.protocol} · ${AppState.selected!!.server}:${AppState.selected!!.port}"
             },
             style = MaterialTheme.typography.bodySmall,
             color = if (Tunnel.error != null) cs.error else cs.onSurfaceVariant,
-            maxLines = 2
+            maxLines = if (hint != null) 2 else 1,
+            overflow = TextOverflow.Ellipsis
           )
         }
         CirclePlay(Tunnel.active || Engine.running, ::toggle)
