@@ -105,6 +105,7 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_buildEn
     body: JString<'l>,
     mixed_port: jint,
     selected: jint,
+    dns_list: JString<'l>,
 ) -> jstring {
     let text: String = match env.get_string(&body) {
         Ok(s) => s.into(),
@@ -112,6 +113,16 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_buildEn
             return reply(&mut env, json!({ "ok": false, "error": format!("bad string: {e}") }));
         }
     };
+    // 逗号分隔的解析器列表（可含 DoH URL），空着就用国内公共 DNS
+    let dns_raw: String = env.get_string(&dns_list).map(|s| s.into()).unwrap_or_default();
+    let mut nameservers: Vec<String> = dns_raw
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if nameservers.is_empty() {
+        nameservers = vec!["223.5.5.5".to_string(), "119.29.29.29".to_string()];
+    }
     let outcome = flux_core::parse_subscription(&text, "builtin");
     let mut proxies = Vec::new();
     let mut names: Vec<serde_json::Value> = Vec::new();
@@ -161,7 +172,8 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_buildEn
         "dns": {
             "enable": true,
             "ipv6": false,
-            "nameserver": ["223.5.5.5", "119.29.29.29"]
+            "nameserver": nameservers,
+            "fallback": ["223.5.5.5", "119.29.29.29"]
         },
         "proxies": proxies,
         "proxy-groups": [{

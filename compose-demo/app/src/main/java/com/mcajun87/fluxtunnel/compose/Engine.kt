@@ -88,7 +88,14 @@ object Engine {
         return
       }
       val body = NodeStore.rawText(ctx)
-      val cfg = NativeBridge.engineAll(body, port, node.idx)
+      // 设置页里的 DNS 真正进内核 dns.nameserver：VPN DNS → 直连 DNS → 远程(DoH)
+      val sp = ctx.getSharedPreferences("flux.settings", Context.MODE_PRIVATE)
+      val dns = listOf("vpnDns", "directDns", "remoteDns")
+        .map { sp.getString(it, "").orEmpty().trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .joinToString(",")
+      val cfg = NativeBridge.engineAll(body, port, node.idx, dns)
       if (cfg == null) {
         message = "无法生成内核配置（Rust 侧返回空）"
         done(false, message)

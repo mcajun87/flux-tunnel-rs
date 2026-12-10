@@ -204,7 +204,7 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
     }
 
     SettingGroup("VPN") {
-      TextRow("VPN DNS", repo.vpnDns, "支持 IPv4 / IPv6 地址") { repo.updateVpnDns(it) }
+      TextRow("DNS 解析器", repo.vpnDns, "写进内核 dns.nameserver，支持 IP 或 DoH") { repo.updateVpnDns(it) }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         SelectSheet("绕过局域网", listOf("绕过", "不绕过"), repo.bypassLan) { repo.updateBypassLan(it) }
