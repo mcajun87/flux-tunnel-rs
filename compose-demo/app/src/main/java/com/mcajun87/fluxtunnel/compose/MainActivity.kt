@@ -1,9 +1,15 @@
 package com.mcajun87.fluxtunnel.compose
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -34,6 +40,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Handyman
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -140,10 +147,37 @@ fun Dashboard(repo: SettingsRepo) {
   var hint by remember { mutableStateOf<String?>(null) }
   LaunchedEffect(Unit) { Engine.refresh(ctx) }
 
+  // 隧道在跑就每秒刷一次真实上下行
+  LaunchedEffect(Tunnel.active) {
+    while (Tunnel.active) {
+      Tunnel.tick()
+      delay(1000)
+    }
+  }
+
+  fun launchVpn() {
+    val mtu = repo.mtu.toIntOrNull()?.coerceIn(1280, 9000) ?: 1500
+    val dns = repo.vpnDns.ifBlank { "1.1.1.1" }
+    hint = "建立隧道…"
+    FluxVpnService.start(ctx, Engine.port, mtu, dns)
+  }
+
+  val permLauncher = rememberLauncherForActivityResult(
+    ActivityResultContracts.StartActivityForResult()
+  ) { res ->
+    if (res.resultCode == Activity.RESULT_OK) launchVpn() else hint = "VPN 授权被拒绝"
+  }
+
+  fun stopAll() {
+    Tunnel.stop()
+    FluxVpnService.stop(ctx)
+    Engine.stop()
+    hint = null
+  }
+
   fun toggle() {
-    if (Engine.running) {
-      Engine.stop()
-      hint = null
+    if (Tunnel.active || Engine.running) {
+      stopAll()
       return
     }
     val node = AppState.selected
@@ -155,16 +189,28 @@ fun Dashboard(repo: SettingsRepo) {
       hint = "APK 里没有内核二进制（libmihomo.so）"
       return
     }
+    if (!Tunnel.available) {
+      hint = "APK 里没有隧道库（libflux_tun.so）"
+      return
+    }
     Engine.port = repo.localPort.toIntOrNull()?.coerceIn(1024, 65535) ?: 10808
-    hint = "启动中…"
+    hint = "启动内核…"
     scope.launch {
-      withContext(Dispatchers.IO) {
-        Engine.start(ctx, node) { ok, msg ->
-          hint = if (ok) {
-            val probe = Engine.socksProbe(Engine.port)
-            "$msg · 代理握手" + if (probe) "通过" else "失败"
-          } else msg
+      val ok = withContext(Dispatchers.IO) {
+        var good = false
+        Engine.start(ctx, node) { res, msg ->
+          good = res
+          hint = msg
         }
+        good
+      }
+      if (!ok) return@launch
+      val prep = VpnService.prepare(ctx)
+      if (prep != null) {
+        hint = "请授权 VPN 连接"
+        permLauncher.launch(prep)
+      } else {
+        launchVpn()
       }
     }
   }
@@ -176,11 +222,12 @@ fun Dashboard(repo: SettingsRepo) {
     Column(Modifier.padding(18.dp)) {
       StatusPill(
         when {
+          Tunnel.active -> "已接管"
           Engine.busy -> "启动中"
-          Engine.running -> "已运行"
+          Engine.running -> "内核运行中"
           else -> "未运行"
         },
-        Engine.running
+        Tunnel.active || Engine.running
       )
       Spacer(Modifier.height(14.dp))
       Row(verticalAlignment = Alignment.CenterVertically) {
@@ -191,24 +238,25 @@ fun Dashboard(repo: SettingsRepo) {
         Column(Modifier.weight(1f)) {
           Text(AppState.selected?.name ?: "未选择节点", style = MaterialTheme.typography.titleMedium, maxLines = 1)
           Text(
-            hint ?: when {
+            hint ?: Tunnel.error ?: when {
               AppState.selected == null -> "点开「节点」挑一个开始"
-              Engine.running -> "内核运行中 · ${AppState.selected!!.server}:${AppState.selected!!.port}"
+              Tunnel.active -> "系统流量已接管 · SOCKS ${Engine.port} · 下行 ${fmtBytes(Tunnel.downRate)}/s"
+              Engine.running -> "内核已就绪 · ${AppState.selected!!.server}:${AppState.selected!!.port}"
               else -> "${AppState.selected!!.protocol} · ${AppState.selected!!.server}:${AppState.selected!!.port}"
             },
             style = MaterialTheme.typography.bodySmall,
-            color = cs.onSurfaceVariant,
+            color = if (Tunnel.error != null) cs.error else cs.onSurfaceVariant,
             maxLines = 2
           )
         }
-        CirclePlay(Engine.running, ::toggle)
+        CirclePlay(Tunnel.active || Engine.running, ::toggle)
       }
     }
   }
   Spacer(Modifier.height(12.dp))
   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    SpeedCard("上传", "0 B/s", "0 B", Modifier.weight(1f))
-    SpeedCard("下载", "0 B/s", "0 B", Modifier.weight(1f))
+    SpeedCard("上传", "${fmtBytes(Tunnel.upRate)}/s", fmtBytes(Tunnel.upBytes), Modifier.weight(1f))
+    SpeedCard("下载", "${fmtBytes(Tunnel.downRate)}/s", fmtBytes(Tunnel.downBytes), Modifier.weight(1f))
   }
   Spacer(Modifier.height(12.dp))
   Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
@@ -241,7 +289,9 @@ fun Dashboard(repo: SettingsRepo) {
         Column(Modifier.weight(1f)) {
           Text("内置订阅", style = MaterialTheme.typography.titleMedium)
           Text(
-            "${NodeStore.load(ctx).size} 个节点 · 随包下发 · 内核" + if (Engine.coreFound) "已随包" else "缺失",
+            "${NodeStore.load(ctx).size} 个节点 · 随包下发 · 内核" +
+              (if (Engine.coreFound) "已随包" else "缺失") +
+              (if (Tunnel.available) " · 隧道库就绪" else " · 隧道库缺失"),
             style = MaterialTheme.typography.bodySmall,
             color = cs.onSurfaceVariant
           )
@@ -251,6 +301,18 @@ fun Dashboard(repo: SettingsRepo) {
     }
   }
   Spacer(Modifier.height(16.dp))
+}
+
+fun fmtBytes(b: Long): String {
+  if (b < 1024) return "$b B"
+  val unit = arrayOf("KB", "MB", "GB", "TB")
+  var v = b.toDouble() / 1024.0
+  var i = 0
+  while (v >= 1024.0 && i < unit.size - 1) {
+    v /= 1024.0
+    i++
+  }
+  return String.format(java.util.Locale.US, "%.1f %s", v, unit[i])
 }
 
 @Composable

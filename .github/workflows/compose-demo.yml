@@ -44,10 +44,22 @@ jobs:
           ls -l mihomo
           install -m 0755 mihomo compose-demo/app/src/main/jniLibs/arm64-v8a/libmihomo.so
           ls -l compose-demo/app/src/main/jniLibs/arm64-v8a
+      - name: Build tun2socks (hev-socks5-tunnel)
+        run: |
+          NDK=$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n1)
+          echo "NDK=$NDK"
+          git clone --depth 1 --recursive --shallow-submodules \
+            https://github.com/heiher/hev-socks5-tunnel \
+            compose-demo/app/src/main/cpp/hev
+          cd compose-demo/app/src/main/cpp/tun
+          "$NDK/ndk-build" NDK_PROJECT_PATH="$PWD" APP_ABI=arm64-v8a APP_PLATFORM=android-26
+          ls -l libs/arm64-v8a
+          cp libs/arm64-v8a/libflux_tun.so libs/arm64-v8a/libhev-socks5-tunnel.so ../../jniLibs/arm64-v8a/
+          ls -l ../../jniLibs/arm64-v8a
       - run: gradle -p compose-demo assembleDebug --no-daemon
       - name: Check native libs are packaged
         run: |
-          unzip -l compose-demo/app/build/outputs/apk/debug/app-debug.apk | grep -E 'libflux_jni|libmihomo'
+          unzip -l compose-demo/app/build/outputs/apk/debug/app-debug.apk | grep -E 'libflux_jni|libmihomo|libflux_tun|libhev'
           unzip -l compose-demo/app/build/outputs/apk/debug/app-debug.apk | tail -n 1
       - uses: actions/upload-artifact@v4
         with:

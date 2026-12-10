@@ -137,6 +137,14 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_buildEn
         "mode": "rule",
         "log-level": "info",
         "ipv6": true,
+        "unified-delay": true,
+        "tcp-concurrent": true,
+        "external-controller": "127.0.0.1:9090",
+        "dns": {
+            "enable": true,
+            "ipv6": false,
+            "nameserver": ["1.1.1.1", "223.5.5.5"]
+        },
         "proxies": [proxy],
         "proxy-groups": [{
             "name": "PROXY",
