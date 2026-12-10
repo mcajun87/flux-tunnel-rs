@@ -172,9 +172,12 @@ fun NodesScreen(onBack: () -> Unit) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
       items(shown, key = { NodeStore.key(it) + it.name }) { n ->
         val ms = latency[NodeStore.key(n)]
+        val sel = AppState.selected == n
         Card(
           shape = RoundedCornerShape(20.dp),
-          colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
+          colors = CardDefaults.cardColors(
+            containerColor = if (sel) cs.secondaryContainer.copy(alpha = 0.55f) else cs.surfaceContainer
+          ),
           modifier = Modifier.fillMaxWidth().clickable {
             AppState.selected = n
             if (Engine.running) scope.launch(Dispatchers.IO) { Engine.select(n) }
@@ -183,9 +186,11 @@ fun NodesScreen(onBack: () -> Unit) {
         ) {
           Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
-              Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.16f)),
+              Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(
+                if (sel) cs.secondary.copy(alpha = 0.26f) else cs.secondary.copy(alpha = 0.12f)
+              ),
               contentAlignment = Alignment.Center
-            ) { Text(n.protocol.take(3), color = cs.primary, style = MaterialTheme.typography.labelMedium) }
+            ) { Text(n.protocol.take(3), color = cs.secondary, style = MaterialTheme.typography.labelMedium) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
               Text(n.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)

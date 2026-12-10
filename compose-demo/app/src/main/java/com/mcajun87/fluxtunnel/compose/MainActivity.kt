@@ -62,13 +62,7 @@ class MainActivity : ComponentActivity() {
         "浅色" -> false
         else -> systemDark
       }
-      val scheme = remember(dark, repo.monet) {
-        val dynamic = repo.monet && android.os.Build.VERSION.SDK_INT >= 31
-        if (dynamic)
-          (if (dark) androidx.compose.material3.dynamicDarkColorScheme(ctx)
-          else androidx.compose.material3.dynamicLightColorScheme(ctx))
-        else if (dark) darkColorScheme() else lightColorScheme()
-      }
+      val scheme = remember(dark, repo.monet, ctx) { fluxScheme(ctx, dark, repo.monet) }
       androidx.compose.runtime.SideEffect {
         val c = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
         c.isAppearanceLightStatusBars = !dark
@@ -219,7 +213,16 @@ fun Dashboard(repo: SettingsRepo) {
   Spacer(Modifier.height(8.dp))
   Text("仪表盘", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
-  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+  Card(
+    shape = CardShape,
+    colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+    modifier = Modifier.fillMaxWidth().background(
+      Brush.linearGradient(
+        listOf(cs.primaryContainer.copy(alpha = 0.42f), cs.surfaceContainer, cs.tertiaryContainer.copy(alpha = 0.20f))
+      ),
+      CardShape
+    )
+  ) {
     Column(Modifier.padding(18.dp)) {
       StatusPill(
         when {
@@ -256,8 +259,8 @@ fun Dashboard(repo: SettingsRepo) {
   }
   Spacer(Modifier.height(12.dp))
   Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-    SpeedCard("上传", "${fmtBytes(Tunnel.upRate)}/s", fmtBytes(Tunnel.upBytes), Modifier.weight(1f))
-    SpeedCard("下载", "${fmtBytes(Tunnel.downRate)}/s", fmtBytes(Tunnel.downBytes), Modifier.weight(1f))
+    SpeedCard("上传", "${fmtBytes(Tunnel.upRate)}/s", fmtBytes(Tunnel.upBytes), Modifier.weight(1f), accentSecondary())
+    SpeedCard("下载", "${fmtBytes(Tunnel.downRate)}/s", fmtBytes(Tunnel.downBytes), Modifier.weight(1f), accentPrimary())
   }
   Spacer(Modifier.height(12.dp))
   var outMode by remember { mutableStateOf(0) }
@@ -362,15 +365,21 @@ fun StatusPill(text: String, on: Boolean) {
 }
 
 @Composable
-fun SpeedCard(title: String, rate: String, total: String, modifier: Modifier = Modifier) {
+fun SpeedCard(
+  title: String,
+  rate: String,
+  total: String,
+  modifier: Modifier = Modifier,
+  accent: Accent = accentPrimary()
+) {
   val cs = MaterialTheme.colorScheme
-  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = modifier) {
+  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = accent.container), modifier = modifier) {
     Column(Modifier.padding(16.dp)) {
-      Text(title, style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+      Text(title, style = MaterialTheme.typography.labelLarge, color = accent.onContainer.copy(alpha = 0.72f))
       Spacer(Modifier.height(10.dp))
-      Text(rate, style = MaterialTheme.typography.titleLarge)
+      Text(rate, style = MaterialTheme.typography.titleLarge, color = accent.onContainer)
       Spacer(Modifier.height(2.dp))
-      Text("累计 $total", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+      Text("累计 $total", style = MaterialTheme.typography.bodySmall, color = accent.onContainer.copy(alpha = 0.66f))
     }
   }
 }
@@ -410,34 +419,53 @@ fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -
   Text("工具", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
   RowsCard(
-    listOf("节点" to "$count 个 · ${AppState.selected?.name ?: "未选择"}"),
+    rows = listOf("节点" to "$count 个 · ${AppState.selected?.name ?: "未选择"}"),
+    badges = listOf("N"),
+    accents = listOf(accentSecondary()),
     onClick = { onOpenNodes() }
   )
   Spacer(Modifier.height(12.dp))
   Text("设置", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
   RowsCard(
-    listOf(
+    rows = listOf(
       "全部设置" to "外观 · 代理 · DNS · 路由",
-      "关于" to "0.1.13"
+      "关于" to "0.1.13 · 开源"
     ),
+    badges = listOf("S", "i"),
+    accents = listOf(accentTertiary(), accentPrimary()),
     onClick = { idx -> if (idx == 0) onOpenSettings() }
   )
   Spacer(Modifier.height(16.dp))
 }
 
 @Composable
-fun RowsCard(rows: List<Pair<String, String>>, onClick: (Int) -> Unit = {}) {
+fun RowsCard(
+  rows: List<Pair<String, String>>,
+  badges: List<String> = emptyList(),
+  accents: List<Accent> = emptyList(),
+  onClick: (Int) -> Unit = {}
+) {
   val cs = MaterialTheme.colorScheme
   Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(vertical = 6.dp)) {
       rows.forEachIndexed { i, (k, v) ->
         Row(
-          Modifier.fillMaxWidth().clickable { onClick(i) }.padding(horizontal = 18.dp, vertical = 16.dp),
+          Modifier.fillMaxWidth().clickable { onClick(i) }.padding(horizontal = 18.dp, vertical = 14.dp),
           verticalAlignment = Alignment.CenterVertically
         ) {
-          Text(k, modifier = Modifier.weight(1f))
-          if (v.isNotEmpty()) Text(v, color = cs.onSurfaceVariant)
-          Spacer(Modifier.width(6.dp))
+          accents.getOrNull(i)?.let { acc ->
+            Box(
+              Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(acc.container),
+              contentAlignment = Alignment.Center
+            ) {
+              Text(badges.getOrElse(i) { "•" }, color = acc.onContainer, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.width(14.dp))
+          }
+          Column(Modifier.weight(1f)) {
+            Text(k, style = MaterialTheme.typography.titleSmall)
+            if (v.isNotEmpty()) Text(v, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1)
+          }
           Text("›", color = cs.onSurfaceVariant)
         }
       }
