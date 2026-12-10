@@ -260,17 +260,24 @@ fun Dashboard(repo: SettingsRepo) {
     SpeedCard("下载", "${fmtBytes(Tunnel.downRate)}/s", fmtBytes(Tunnel.downBytes), Modifier.weight(1f))
   }
   Spacer(Modifier.height(12.dp))
+  var outMode by remember { mutableStateOf(0) }
   Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(18.dp)) {
       Text("出站模式", style = MaterialTheme.typography.titleMedium)
       Spacer(Modifier.height(12.dp))
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("规则", "全局", "直连").forEachIndexed { i, label ->
-          val selected = i == 0
+          val selected = i == outMode
           Box(
             Modifier.weight(1f).height(46.dp).clip(InnerShape)
               .background(if (selected) cs.secondaryContainer else cs.surfaceContainerHigh)
-              .clickable { },
+              .clickable {
+                outMode = i
+                scope.launch(Dispatchers.IO) {
+                  val ok = Controller.patchMode(listOf("rule", "global", "direct")[i])
+                  if (!ok && !Engine.running) withContext(Dispatchers.Main) { hint = "内核没运行，模式暂不会生效" }
+                }
+              },
             contentAlignment = Alignment.Center
           ) {
             Text(label, color = if (selected) cs.onSecondaryContainer else cs.onSurfaceVariant, fontWeight = FontWeight.Medium)
@@ -392,10 +399,6 @@ fun Profiles() {
     }
   }
   Spacer(Modifier.height(12.dp))
-  Box(
-    Modifier.fillMaxWidth().clip(InnerShape).background(cs.surfaceContainerHigh).clickable { }.padding(16.dp),
-    contentAlignment = Alignment.Center
-  ) { Text("＋ 添加配置", color = cs.primary, fontWeight = FontWeight.Medium) }
 }
 
 @Composable
@@ -406,19 +409,19 @@ fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -
   Spacer(Modifier.height(8.dp))
   Text("工具", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
-  RowsCard(listOf("节点" to "$count", "请求" to "", "资源" to ""), onClick = { idx -> if (idx == 0) onOpenNodes() })
+  RowsCard(
+    listOf("节点" to "$count 个 · ${AppState.selected?.name ?: "未选择"}"),
+    onClick = { onOpenNodes() }
+  )
   Spacer(Modifier.height(12.dp))
   Text("设置", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-  RowsCard(listOf(
-    "语言" to "auto",
-    "主题" to repo.themeMode,
-    "莫奈取色" to if (repo.monet) "已开启" else "关闭",
-    "分应用" to "",
-    "备份与还原" to "", "进阶配置" to "", "常规" to ""
-  ), onClick = { idx -> if (idx == 1 || idx == 2 || idx == 6) onOpenSettings() })
-  Spacer(Modifier.height(12.dp))
-  Text("其他", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
-  RowsCard(listOf("免责声明" to "", "关于" to "0.1.13"))
+  RowsCard(
+    listOf(
+      "全部设置" to "外观 · 代理 · DNS · 路由",
+      "关于" to "0.1.13"
+    ),
+    onClick = { idx -> if (idx == 0) onOpenSettings() }
+  )
   Spacer(Modifier.height(16.dp))
 }
 
