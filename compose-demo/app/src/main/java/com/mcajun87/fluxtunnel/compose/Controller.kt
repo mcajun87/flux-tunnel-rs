@@ -33,6 +33,28 @@ object Controller {
     return ok
   }
 
+  /** 在 PROXY 组里切换节点（内核不重启） */
+  fun select(name: String, group: String = "PROXY"): Boolean {
+    val enc = URLEncoder.encode(group, "UTF-8")
+    val code = runCatching {
+      val c = URL("$BASE/proxies/$enc").openConnection() as HttpURLConnection
+      c.requestMethod = "PUT"
+      c.doOutput = true
+      c.connectTimeout = 1500
+      c.readTimeout = 2500
+      c.setRequestProperty("Content-Type", "application/json")
+      val body = JSONObject().put("name", name).toString()
+      c.outputStream.use { it.write(body.toByteArray()) }
+      val r = c.responseCode
+      runCatching { c.inputStream.close() }
+      c.disconnect()
+      r
+    }.getOrDefault(-1)
+    val ok = code in 200..299
+    if (!ok) Log.w("FluxCtl", "select $name 失败($code)")
+    return ok
+  }
+
   /** 返回真实代理往返延迟（毫秒），失败 -1 */
   fun delay(
     name: String,

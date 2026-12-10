@@ -14,6 +14,25 @@ object NativeBridge {
   external fun engineCount(body: String): String
   external fun tcpPing(host: String, port: Int, timeoutMs: Int): Int
   external fun buildEngineYaml(body: String, index: Int, mixedPort: Int): String
+  external fun buildEngineAll(body: String, mixedPort: Int, selected: Int): String
+
+  /** 全量节点配置：yaml + (订阅下标 → clash 内节点名) 映射 */
+  class EngineConfig(val yaml: String, val names: Map<Int, String>)
+
+  fun engineAll(body: String, mixedPort: Int, selected: Int): EngineConfig? {
+    if (!loaded) return null
+    val raw = runCatching { buildEngineAll(body, mixedPort, selected) }.getOrNull() ?: return null
+    val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+    if (!root.optBoolean("ok")) return null
+    val yaml = root.optString("yaml", "").ifEmpty { return null }
+    val arr = root.optJSONArray("nodes") ?: return EngineConfig(yaml, emptyMap())
+    val map = HashMap<Int, String>()
+    for (i in 0 until arr.length()) {
+      val o = arr.optJSONObject(i) ?: continue
+      map[o.optInt("index", -1)] = o.optString("name", "")
+    }
+    return EngineConfig(yaml, map)
+  }
 
   /** 生成某个节点可直接被内核加载的配置；失败返回 null。 */
   fun engineYaml(body: String, index: Int, mixedPort: Int): String? {

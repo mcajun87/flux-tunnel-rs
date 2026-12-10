@@ -24,6 +24,11 @@ object Engine {
     private set
   var coreFound by mutableStateOf(false)
     private set
+  /** 订阅下标 → 内核配置里的节点名（全量配置下才完整） */
+  var clashNames by mutableStateOf<Map<Int, String>>(emptyMap())
+    private set
+
+  fun clashName(idx: Int): String? = clashNames[idx]
 
   private var process: Process? = null
 
@@ -80,14 +85,15 @@ object Engine {
         return
       }
       val body = ctx.assets.open("sub-mini.txt").bufferedReader().use { it.readText() }
-      val yaml = NativeBridge.engineYaml(body, node.idx, port)
-      if (yaml == null) {
-        message = "无法为 ${node.protocol} 生成配置"
+      val cfg = NativeBridge.engineAll(body, port, node.idx)
+      if (cfg == null) {
+        message = "无法生成内核配置（Rust 侧返回空）"
         done(false, message)
         return
       }
+      clashNames = cfg.names
       val dir = File(ctx.filesDir, "engine").apply { mkdirs() }
-      File(dir, "config.yaml").writeText(yaml)
+      File(dir, "config.yaml").writeText(cfg.yaml)
       val p = ProcessBuilder(core.absolutePath, "-d", dir.absolutePath, "-f", File(dir, "config.yaml").absolutePath)
         .redirectErrorStream(true)
         .start()
@@ -114,7 +120,7 @@ object Engine {
         return
       }
       running = canConnect(port)
-      message = if (running) "内核已就绪 · SOCKS $port" else "内核未监听 $port"
+      message = if (running) "内核已就绪 · SOCKS $port · ${clashNames.size} 节点" else "内核未监听 $port"
       done(running, message)
     } catch (t: Throwable) {
       message = "启动失败：" + (t.message ?: t.javaClass.simpleName)
@@ -125,10 +131,18 @@ object Engine {
     }
   }
 
+  /** 运行中切节点：走内核 REST，不重启，隧道也不断 */
+  fun select(node: NodeItem): Boolean {
+    if (!running) return false
+    val name = clashName(node.idx) ?: return false
+    return Controller.select(name)
+  }
+
   fun stop() {
     runCatching { process?.destroy() }
     process = null
     running = false
+    clashNames = emptyMap()
     message = "未运行"
   }
 }

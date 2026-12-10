@@ -95,6 +95,88 @@ pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_engineC
     reply(&mut env, json!({ "ok": true, "count": count }))
 }
 
+/// Build a runnable mihomo config (JSON is valid YAML) that carries *all*
+/// nodes, so the UI can do real URL tests and switch nodes without restarting
+/// the engine. `selected` marks the node that the PROXY group starts on.
+#[no_mangle]
+pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_buildEngineAll<'l>(
+    mut env: JNIEnv<'l>,
+    _class: JClass<'l>,
+    body: JString<'l>,
+    mixed_port: jint,
+    selected: jint,
+) -> jstring {
+    let text: String = match env.get_string(&body) {
+        Ok(s) => s.into(),
+        Err(e) => {
+            return reply(&mut env, json!({ "ok": false, "error": format!("bad string: {e}") }));
+        }
+    };
+    let outcome = flux_core::parse_subscription(&text, "builtin");
+    let mut proxies = Vec::new();
+    let mut names: Vec<serde_json::Value> = Vec::new();
+    let mut used: std::collections::HashMap<String, i32> = std::collections::HashMap::new();
+
+    for (i, node) in outcome.nodes.iter().enumerate() {
+        let Some(obj) = node.clash.clone() else { continue };
+        // 同名节点加后缀，保证 clash 里名字唯一
+        let base = node.name.clone();
+        let cnt = used.entry(base.clone()).or_insert(0);
+        let alias = if *cnt > 0 { format!("{base} #{}", *cnt) } else { base.clone() };
+        *cnt += 1;
+        let mut val = obj;
+        if let serde_json::Value::Object(map) = &mut val {
+            map.insert("name".into(), serde_json::Value::String(alias.clone()));
+        }
+        proxies.push(val);
+        names.push(json!({ "index": i, "name": alias }));
+    }
+
+    if proxies.is_empty() {
+        return reply(&mut env, json!({ "ok": false, "error": "没有可用的内核协议节点" }));
+    }
+
+    let mut group: Vec<String> = names
+        .iter()
+        .filter_map(|n| n.get("name").and_then(|v| v.as_str()).map(|s| s.to_string()))
+        .collect();
+    if let Some(n) = names.iter().find(|n| n.get("index").and_then(|v| v.as_i64()) == Some(selected as i64))
+    {
+        if let Some(name) = n.get("name").and_then(|v| v.as_str()) {
+            group.retain(|x| x != name);
+            group.insert(0, name.to_string());
+        }
+    }
+
+    let cfg = json!({
+        "mixed-port": mixed_port,
+        "allow-lan": false,
+        "bind-address": "127.0.0.1",
+        "mode": "rule",
+        "log-level": "info",
+        "ipv6": true,
+        "unified-delay": true,
+        "tcp-concurrent": true,
+        "external-controller": "127.0.0.1:9090",
+        "dns": {
+            "enable": true,
+            "ipv6": false,
+            "nameserver": ["223.5.5.5", "119.29.29.29"]
+        },
+        "proxies": proxies,
+        "proxy-groups": [{
+            "name": "PROXY",
+            "type": "select",
+            "proxies": group
+        }],
+        "rules": ["MATCH,PROXY"]
+    });
+    reply(
+        &mut env,
+        json!({ "ok": true, "yaml": cfg.to_string(), "nodes": names }),
+    )
+}
+
 /// Build a runnable mihomo config (JSON is valid YAML) for one node.
 #[no_mangle]
 pub extern "system" fn Java_com_mcajun87_fluxtunnel_compose_NativeBridge_buildEngineYaml<'l>(

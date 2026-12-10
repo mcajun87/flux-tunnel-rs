@@ -99,17 +99,26 @@ fun NodesScreen(onBack: () -> Unit) {
     if (sortByLatency) filtered.sortedBy { latency[NodeStore.key(it)] ?: Int.MAX_VALUE } else filtered
   }
 
+  val realMode = Engine.running
+
   fun runTest() {
     if (testing) return
     testing = true
     scope.launch {
-      val sem = Semaphore(12)
+      // 内核在跑：走 /proxies/{name}/delay，测的是“这个节点能不能真的出网”；
+      // 内核没跑：只能做服务器 TCP 握手，测的是“服务器端口通不通”。
+      val sem = Semaphore(if (realMode) 6 else 12)
       val results = Collections.synchronizedMap(HashMap<String, Int>())
       withContext(Dispatchers.IO) {
-        nodes.filter { it.port > 0 }.map { n ->
-          async {
+        nodes.mapNotNull { n ->
+          val clashName = if (realMode) Engine.clashName(n.idx) else null
+          if (realMode && clashName == null) null
+          else async {
             sem.withPermit {
-              val ms = NativeBridge.ping(n.server, n.port, 2500)
+              val ms = if (realMode)
+                Controller.delay(clashName!!, timeoutMs = 5000).toInt()
+              else
+                NativeBridge.ping(n.server, n.port, 2500)
               results[NodeStore.key(n)] = ms
             }
           }
@@ -154,7 +163,7 @@ fun NodesScreen(onBack: () -> Unit) {
       )
       Spacer(Modifier.weight(1f))
       Text(
-        if (latency.isEmpty()) "未测速" else "已测 ${latency.size} 个",
+        if (latency.isEmpty()) "未测速" else "已测 ${latency.size} 个 · " + if (realMode) "走代理实测" else "仅服务器握手",
         style = MaterialTheme.typography.labelSmall,
         color = cs.onSurfaceVariant
       )
@@ -166,7 +175,11 @@ fun NodesScreen(onBack: () -> Unit) {
         Card(
           shape = RoundedCornerShape(20.dp),
           colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer),
-          modifier = Modifier.fillMaxWidth().clickable { AppState.selected = n; onBack() }
+          modifier = Modifier.fillMaxWidth().clickable {
+            AppState.selected = n
+            if (Engine.running) scope.launch(Dispatchers.IO) { Engine.select(n) }
+            onBack()
+          }
         ) {
           Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
