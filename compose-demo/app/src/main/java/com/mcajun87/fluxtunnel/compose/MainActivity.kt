@@ -506,7 +506,9 @@ fun Profiles(repo: SettingsRepo) {
         if (arr != null) {
           for (i in 0 until minOf(arr.length(), 3)) {
             val o = arr.optJSONObject(i) ?: continue
-            list.add(o.optString("type") + " · " + o.optString("payload", ""))
+            val t = o.optString("type", "")
+            val p = o.optString("payload", "")
+            list.add(listOf(t, p).filter { it.isNotEmpty() }.joinToString(", "))
           }
         }
         Triple(m, p, list to (arr?.length() ?: 0))
@@ -542,8 +544,8 @@ fun Profiles(repo: SettingsRepo) {
       Row {
         listOf("模式" to mode, "混合端口" to port, "规则" to "$ruleCount 条").forEach { (k, v) ->
           Column(Modifier.weight(1f)) {
-            Text(v, style = MaterialTheme.typography.titleSmall)
             Text(k, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            Text(v, style = MaterialTheme.typography.titleSmall)
           }
         }
       }
