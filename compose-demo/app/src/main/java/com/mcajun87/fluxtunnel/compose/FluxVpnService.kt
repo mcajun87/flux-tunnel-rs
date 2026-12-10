@@ -23,6 +23,8 @@ class FluxVpnService : VpnService() {
     const val ACTION_STOP = "flux.vpn.stop"
     private const val CHANNEL = "flux_vpn"
     private const val NOTIF_ID = 1001
+    /** 假 IP 模式里交给系统的 DNS 地址，hev 在本地应答它 */
+    private const val TUN_DNS = "198.18.0.2"
 
     fun start(ctx: Context, port: Int, mtu: Int, dns: String) {
       val i = Intent(ctx, FluxVpnService::class.java).apply {
@@ -105,7 +107,7 @@ class FluxVpnService : VpnService() {
       .setMtu(mtu)
       .addAddress("172.19.0.1", 30)
       .addRoute("0.0.0.0", 0)
-      .addDnsServer(dns)
+      .addDnsServer(TUN_DNS)
       .setBlocking(false)
 
     // 本应用自己（含 mihomo 内核进程）排除在 tun 之外：
@@ -126,6 +128,10 @@ class FluxVpnService : VpnService() {
     val cfg = buildString {
       append("tunnel:\n  mtu: ").append(mtu).append("\n  ipv4: 172.19.0.1\n")
       append("socks5:\n  port: ").append(port).append("\n  address: 127.0.0.1\n  udp: 'udp'\n")
+      // 假 IP 模式：DNS 由 hev 本地应答（合成 198.18.x.x），
+      // 真正连出去时按域名交给 mihomo，避免 UDP DNS 走不通导致全盘解析失败
+      append("mapdns:\n  address: ").append(TUN_DNS).append("\n  port: 53\n")
+      append("  network: 198.18.0.0\n  netmask: 255.254.0.0\n  cache-size: 8192\n")
       append("misc:\n  task-stack-size: 86016\n  connect-timeout: 10000\n  log-level: info\n")
     }
     Log.i(TAG, "tun fd=$fd dns=$dns port=$port mtu=$mtu")

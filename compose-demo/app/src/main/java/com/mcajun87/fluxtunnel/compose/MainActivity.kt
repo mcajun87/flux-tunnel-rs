@@ -149,6 +149,7 @@ fun Dashboard(repo: SettingsRepo) {
 
   // 隧道在跑就每秒刷一次真实上下行
   LaunchedEffect(Tunnel.active) {
+    if (Tunnel.active) hint = null
     while (Tunnel.active) {
       Tunnel.tick()
       delay(1000)
