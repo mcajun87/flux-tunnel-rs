@@ -77,13 +77,7 @@ class MainActivity : ComponentActivity() {
           large = RoundedCornerShape(28.dp),
           extraLarge = RoundedCornerShape(32.dp)
         ),
-        typography = Typography().let { t ->
-          t.copy(
-            displaySmall = t.displaySmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp),
-            titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-            titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold)
-          )
-        }
+        typography = fluxTypography()
       ) { Home(repo) }
     }
   }
@@ -96,8 +90,18 @@ fun Home(repo: SettingsRepo) {
   var running by remember { mutableStateOf(false) }
   var nodesOpen by remember { mutableStateOf(false) }
   var settingsOpen by remember { mutableStateOf(false) }
+  var aboutOpen by remember { mutableStateOf(false) }
+  val cs0 = MaterialTheme.colorScheme
+  val bg by androidx.compose.animation.animateColorAsState(
+    when (tab) {
+      0 -> cs0.surface
+      1 -> cs0.surfaceContainerLowest
+      else -> cs0.surfaceContainerLow
+    },
+    label = "tabBg"
+  )
   Scaffold(
-    containerColor = MaterialTheme.colorScheme.surface,
+    containerColor = bg,
     bottomBar = {
       NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         listOf(
@@ -126,9 +130,11 @@ fun Home(repo: SettingsRepo) {
         else -> Tools(
           repo = repo,
           onOpenNodes = { nodesOpen = true },
-          onOpenSettings = { settingsOpen = true }
+          onOpenSettings = { settingsOpen = true },
+          onAbout = { aboutOpen = true }
         )
       }
+      if (aboutOpen) AboutDialog { aboutOpen = false }
     }
   }
 }
@@ -307,7 +313,12 @@ fun Dashboard(repo: SettingsRepo) {
             color = cs.onSurfaceVariant
           )
         }
-        Text("更新", color = cs.primary, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { })
+        Text("更新", color = cs.primary, fontWeight = FontWeight.Medium, modifier = Modifier.clickable {
+          scope.launch(Dispatchers.IO) {
+            val n = NodeStore.reload(ctx)
+            withContext(Dispatchers.Main) { hint = "已重新解析 ${n.size} 个节点" }
+          }
+        })
       }
     }
   }
@@ -388,22 +399,36 @@ fun SpeedCard(
 fun Profiles() {
   val cs = MaterialTheme.colorScheme
   val ctx = androidx.compose.ui.platform.LocalContext.current
-  val count = remember(ctx) { NodeStore.load(ctx).size }
+  val scope = rememberCoroutineScope()
+  var count by remember { mutableStateOf(NodeStore.load(ctx).size) }
+  var parsed by remember { mutableStateOf<String?>(null) }
   Spacer(Modifier.height(8.dp))
   Text("配置", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
   Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
     Column(Modifier.padding(18.dp)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.primary.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
-          Text("内", color = cs.primary)
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(cs.tertiaryContainer), contentAlignment = Alignment.Center) {
+          Text("内", color = cs.onTertiaryContainer)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
           Text("内置订阅", style = MaterialTheme.typography.titleMedium)
-          Text("内置 · 随包下发 · $count 节点", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+          Text(
+            parsed ?: "内置 · 随包下发 · $count 节点",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant
+          )
         }
-        Text("更新", color = cs.primary, fontWeight = FontWeight.Medium)
+        Text("更新", color = cs.tertiary, fontWeight = FontWeight.Medium, modifier = Modifier.clickable {
+          scope.launch(Dispatchers.IO) {
+            val n = NodeStore.reload(ctx)
+            withContext(Dispatchers.Main) {
+              count = n.size
+              parsed = "已重新解析 · $count 个节点"
+            }
+          }
+        })
       }
     }
   }
@@ -411,7 +436,7 @@ fun Profiles() {
 }
 
 @Composable
-fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -> Unit = {}) {
+fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -> Unit = {}, onAbout: () -> Unit = {}) {
   val cs = MaterialTheme.colorScheme
   val ctx = androidx.compose.ui.platform.LocalContext.current
   val count = remember { NodeStore.load(ctx).size }
@@ -433,9 +458,45 @@ fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -
     ),
     badges = listOf("S", "i"),
     accents = listOf(accentTertiary(), accentPrimary()),
-    onClick = { idx -> if (idx == 0) onOpenSettings() }
+    onClick = { idx -> if (idx == 0) onOpenSettings() else onAbout() }
   )
   Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+fun AboutDialog(onClose: () -> Unit) {
+  val ctx = LocalContext.current
+  val version = remember {
+    runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?"
+  }
+  val rust = remember { NativeBridge.version() ?: "未加载" }
+  AlertDialog(
+    onDismissRequest = onClose,
+    confirmButton = { TextButton(onClick = onClose) { Text("知道了") } },
+    title = { Text("FluxTunnel", style = MaterialTheme.typography.headlineSmall) },
+    text = {
+      Column {
+        listOf(
+          "版本" to version,
+          "Rust 核心" to rust,
+          "内核" to if (Engine.coreFound) "mihomo 1.19.34 · 随包" else "缺失",
+          "隧道" to if (Tunnel.available) "hev-socks5-tunnel · 随包" else "缺失",
+          "字体" to "思源黑体 SC / 思源宋体 SC"
+        ).forEach { (k, v) ->
+          Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Text(k, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(v)
+          }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+          "GPL-3.0 · 字体 SIL OFL 1.1",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+      }
+    }
+  )
 }
 
 @Composable

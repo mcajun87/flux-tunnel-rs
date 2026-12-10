@@ -52,6 +52,16 @@ object NodeStore {
     return list
   }
 
+  /** 丢掉缓存重新解析（“更新订阅”用），同时把已选节点换成新列表里的同一个，避免指向旧对象 */
+  fun reload(ctx: Context): List<NodeItem> {
+    cache = null
+    val fresh = load(ctx)
+    AppState.selected?.let { old ->
+      AppState.selected = fresh.firstOrNull { it.idx == old.idx }
+    }
+    return fresh
+  }
+
   private fun fallback(raw: String): List<NodeItem> {
     var text = raw
     if (!text.contains("://")) {
