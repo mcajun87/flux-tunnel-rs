@@ -240,7 +240,11 @@ fun Dashboard(repo: SettingsRepo) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
           Text("内置订阅", style = MaterialTheme.typography.titleMedium)
-          Text("$count 个节点 · 随包下发", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+          Text(
+            "${NodeStore.load(ctx).size} 个节点 · 随包下发 · 内核" + if (Engine.coreFound) "已随包" else "缺失",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant
+          )
         }
         Text("更新", color = cs.primary, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { })
       }
