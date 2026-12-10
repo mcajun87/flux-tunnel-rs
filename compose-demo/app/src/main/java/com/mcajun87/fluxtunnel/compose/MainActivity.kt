@@ -484,6 +484,80 @@ fun Profiles(repo: SettingsRepo) {
     }
   }
   Spacer(Modifier.height(12.dp))
+  var mode by remember { mutableStateOf("—") }
+  var port by remember { mutableStateOf("—") }
+  var ruleCount by remember { mutableStateOf(0) }
+  var rules by remember { mutableStateOf<List<String>>(emptyList()) }
+  var live by remember { mutableStateOf(false) }
+  LaunchedEffect(Engine.running) {
+    while (Engine.running) {
+      val snap = withContext(Dispatchers.IO) {
+        val cfg = Controller.getJson("/configs")
+        val rl = Controller.getJson("/rules")
+        val m = cfg?.optString("mode", "")?.takeIf { it.isNotEmpty() } ?: ""
+        val p = cfg?.opt("mixed-port")?.toString()?.takeIf { it != "null" } ?: ""
+        val arr = rl?.optJSONArray("rules")
+        val list = ArrayList<String>()
+        if (arr != null) {
+          for (i in 0 until minOf(arr.length(), 3)) {
+            val o = arr.optJSONObject(i) ?: continue
+            list.add(o.optString("type") + " · " + o.optString("payload", ""))
+          }
+        }
+        Triple(m, p, list to (arr?.length() ?: 0))
+      }
+      withContext(Dispatchers.Main) {
+        mode = when (snap.first) {
+          "rule" -> "规则"
+          "global" -> "全局"
+          "direct" -> "直连"
+          "script" -> "脚本"
+          else -> snap.first
+        }
+        port = snap.second.ifEmpty { "—" }
+        ruleCount = snap.third.second
+        rules = snap.third.first
+        live = snap.first.isNotEmpty()
+      }
+      delay(2000)
+    }
+    if (!Engine.running) live = false
+  }
+  Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = cs.surfaceContainer)) {
+    Column(Modifier.padding(18.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("内核实况", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(
+          if (live) "实时" else "离线",
+          style = MaterialTheme.typography.labelSmall,
+          color = if (live) cs.primary else cs.onSurfaceVariant
+        )
+      }
+      Spacer(Modifier.height(10.dp))
+      Row {
+        listOf("模式" to mode, "混合端口" to port, "规则" to "$ruleCount 条").forEach { (k, v) ->
+          Column(Modifier.weight(1f)) {
+            Text(v, style = MaterialTheme.typography.titleSmall)
+            Text(k, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+          }
+        }
+      }
+      if (rules.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
+        rules.forEach { r ->
+          Text(r, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+      } else {
+        Spacer(Modifier.height(8.dp))
+        Text(
+          if (live) "暂无规则" else "启动内核后这里显示模式、端口与规则表",
+          style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant
+        )
+      }
+    }
+  }
+  Spacer(Modifier.height(12.dp))
 }
 
 @Composable

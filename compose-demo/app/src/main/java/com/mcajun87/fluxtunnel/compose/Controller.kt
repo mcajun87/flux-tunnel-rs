@@ -55,6 +55,22 @@ object Controller {
     return ok
   }
 
+  /** GET 任意控制器接口，失败返回 null（内核未运行时很常见） */
+  fun getJson(path: String, timeoutMs: Int = 3000): JSONObject? = runCatching {
+    val c = URL("$BASE$path").openConnection() as HttpURLConnection
+    c.connectTimeout = 1500
+    c.readTimeout = timeoutMs
+    val code = c.responseCode
+    if (code !in 200..299) {
+      runCatching { c.errorStream?.close() }
+      c.disconnect()
+      return@runCatching null
+    }
+    val body = c.inputStream.bufferedReader().use { it.readText() }
+    c.disconnect()
+    JSONObject(body)
+  }.getOrNull()
+
   /** 返回真实代理往返延迟（毫秒），失败 -1 */
   fun delay(
     name: String,
