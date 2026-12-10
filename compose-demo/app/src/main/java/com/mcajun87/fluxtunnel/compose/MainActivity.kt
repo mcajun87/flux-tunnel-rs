@@ -112,7 +112,8 @@ fun Home(repo: SettingsRepo) {
   Scaffold(
     containerColor = bg,
     bottomBar = {
-      NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+      if (!nodesOpen && !settingsOpen)
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         listOf(
           Triple("仪表盘", Icons.Filled.Dashboard, 0),
           Triple("配置", Icons.Filled.List, 1),

@@ -218,7 +218,11 @@ fun NodesScreen(onBack: () -> Unit) {
       )
     }
     Spacer(Modifier.height(8.dp))
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+      contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp),
+      modifier = Modifier.fillMaxSize()
+    ) {
       items(shown, key = { NodeStore.key(it) + it.name }) { n ->
         val ms = latency[NodeStore.key(n)]
         val sel = AppState.selected == n
@@ -239,7 +243,7 @@ fun NodesScreen(onBack: () -> Unit) {
                 if (sel) cs.secondary.copy(alpha = 0.26f) else cs.secondary.copy(alpha = 0.12f)
               ),
               contentAlignment = Alignment.Center
-            ) { Text(n.protocol.take(3), color = cs.secondary, style = MaterialTheme.typography.labelMedium) }
+            ) { Text(shortProto(n.protocol), color = cs.secondary, style = MaterialTheme.typography.labelMedium) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
               Text(n.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
@@ -269,3 +273,12 @@ fun NodesScreen(onBack: () -> Unit) {
     }
   }
 }
+fun shortProto(p: String): String = when (p.uppercase()) {
+  "VLESS" -> "VL"
+  "VMESS" -> "VM"
+  "TROJAN" -> "TR"
+  "HYSTERIA2", "HY2" -> "HY"
+  "TUIC" -> "TU"
+  else -> p.take(2)
+}
+
