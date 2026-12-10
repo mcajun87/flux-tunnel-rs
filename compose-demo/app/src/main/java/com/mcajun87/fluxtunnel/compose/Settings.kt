@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -130,11 +131,14 @@ private fun TextRow(
       onDismissRequest = { open = false },
       title = { Text(label) },
       text = {
+        val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
         OutlinedTextField(
           value = draft,
           onValueChange = { draft = it },
           singleLine = true,
-          keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Uri)
+          keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Uri),
+          modifier = Modifier.focusRequester(fr)
         )
       },
       confirmButton = { TextButton(onClick = { onChange(draft.trim()); open = false }) { Text("确定") } },
