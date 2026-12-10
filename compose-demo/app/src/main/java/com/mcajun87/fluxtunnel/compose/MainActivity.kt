@@ -92,12 +92,14 @@ fun Home(repo: SettingsRepo) {
   var nodesOpen by remember { mutableStateOf(false) }
   var settingsOpen by remember { mutableStateOf(false) }
   var aboutOpen by remember { mutableStateOf(false) }
+  var connsOpen by remember { mutableStateOf(false) }
   val cs0 = MaterialTheme.colorScheme
   // 系统返回键先退子页面，不要直接退出 App
-  androidx.activity.compose.BackHandler(enabled = nodesOpen || settingsOpen || aboutOpen) {
+  androidx.activity.compose.BackHandler(enabled = nodesOpen || settingsOpen || aboutOpen || connsOpen) {
     when {
       aboutOpen -> aboutOpen = false
       nodesOpen -> nodesOpen = false
+      connsOpen -> connsOpen = false
       else -> settingsOpen = false
     }
   }
@@ -112,7 +114,7 @@ fun Home(repo: SettingsRepo) {
   Scaffold(
     containerColor = bg,
     bottomBar = {
-      if (!nodesOpen && !settingsOpen)
+      if (!nodesOpen && !settingsOpen && !connsOpen)
         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         listOf(
           Triple("仪表盘", Icons.Filled.Dashboard, 0),
@@ -130,7 +132,9 @@ fun Home(repo: SettingsRepo) {
     }
   ) { pad ->
     Column(Modifier.padding(pad).fillMaxSize().padding(horizontal = 16.dp)) {
-      if (nodesOpen) {
+      if (connsOpen) {
+        ConnectionsScreen { connsOpen = false }
+      } else if (nodesOpen) {
         NodesScreen { nodesOpen = false }
       } else if (settingsOpen) {
         SettingsScreen(repo) { settingsOpen = false }
@@ -141,6 +145,7 @@ fun Home(repo: SettingsRepo) {
           repo = repo,
           onOpenNodes = { nodesOpen = true },
           onOpenSettings = { settingsOpen = true },
+          onOpenConns = { connsOpen = true },
           onAbout = { aboutOpen = true }
         )
       }
@@ -561,7 +566,7 @@ fun Profiles(repo: SettingsRepo) {
 }
 
 @Composable
-fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -> Unit = {}, onAbout: () -> Unit = {}) {
+fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -> Unit = {}, onOpenConns: () -> Unit = {}, onAbout: () -> Unit = {}) {
   val cs = MaterialTheme.colorScheme
   val ctx = androidx.compose.ui.platform.LocalContext.current
   val count = remember { NodeStore.load(ctx).size }
@@ -569,10 +574,13 @@ fun Tools(repo: SettingsRepo, onOpenNodes: () -> Unit = {}, onOpenSettings: () -
   Text("工具", style = MaterialTheme.typography.headlineMedium)
   Spacer(Modifier.height(12.dp))
   RowsCard(
-    rows = listOf("节点" to "$count 个 · ${AppState.selected?.name ?: "未选择"}"),
-    badges = listOf("N"),
-    accents = listOf(accentSecondary()),
-    onClick = { onOpenNodes() }
+    rows = listOf(
+      "节点" to "$count 个 · ${AppState.selected?.name ?: "未选择"}",
+      "连接" to if (Engine.running) "实时连接数 · 2s 刷新" else "内核未运行"
+    ),
+    badges = listOf("N", "C"),
+    accents = listOf(accentSecondary(), accentPrimary()),
+    onClick = { idx -> if (idx == 0) onOpenNodes() else onOpenConns() }
   )
   Spacer(Modifier.height(12.dp))
   Text("设置", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
@@ -664,3 +672,4 @@ fun RowsCard(
     }
   }
 }
+
