@@ -81,7 +81,7 @@ class SettingsRepo(ctx: Context) {
     sp.edit().putBoolean("appBypass", v).apply()
   }
 
-  fun setAppList(pkgs: Set<String>) {
+  fun replaceAppList(pkgs: Set<String>) {
     appList = pkgs
     sp.edit().putStringSet("appList", pkgs).apply()
   }

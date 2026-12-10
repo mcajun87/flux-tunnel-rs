@@ -106,11 +106,11 @@ fun AppProxyScreen(repo: SettingsRepo, onBack: () -> Unit) {
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
           DropdownMenuItem(
             text = { Text("全选") },
-            onClick = { menuOpen = false; repo.setAppList(allPkgs); msg = "已选中全部 ${allPkgs.size} 个" }
+            onClick = { menuOpen = false; repo.replaceAppList(allPkgs); msg = "已选中全部 ${allPkgs.size} 个" }
           )
           DropdownMenuItem(
             text = { Text("反选") },
-            onClick = { menuOpen = false; repo.setAppList(allPkgs - repo.appList); msg = "已反选" }
+            onClick = { menuOpen = false; repo.replaceAppList(allPkgs - repo.appList); msg = "已反选" }
           )
           DropdownMenuItem(
             text = { Text("从剪贴板导入") },
@@ -120,7 +120,7 @@ fun AppProxyScreen(repo: SettingsRepo, onBack: () -> Unit) {
               val picked = text.split('\n', ',', ' ', '\t').map { it.trim() }.filter { it.contains('.') }.toSet()
               val hit = picked.intersect(allPkgs)
               if (hit.isEmpty()) msg = "剪贴板里没有匹配的包名" else {
-                repo.setAppList(repo.appList + hit)
+                repo.replaceAppList(repo.appList + hit)
                 msg = "已导入 ${hit.size} 个"
               }
             }
