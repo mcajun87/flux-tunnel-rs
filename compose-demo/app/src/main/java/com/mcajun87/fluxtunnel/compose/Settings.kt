@@ -25,6 +25,8 @@ class SettingsRepo(ctx: Context) {
   companion object {
     const val DEFAULT_SUB =
       "https://gh-proxy.com/raw.githubusercontent.com/ripaojiedian/freenode/main/sub"
+    const val DEFAULT_TEST_URL = "https://www.gstatic.com/generate_204"
+    const val DEFAULT_EXIT_URL = "https://speed.cloudflare.com/meta"
   }
 
   private val sp = ctx.getSharedPreferences("flux.settings", Context.MODE_PRIVATE)
@@ -52,6 +54,12 @@ class SettingsRepo(ctx: Context) {
   var sniffing by mutableStateOf(sp.getBoolean("sniffing", true))
     private set
   var routeOnly by mutableStateOf(sp.getBoolean("routeOnly", false))
+    private set
+  // 真连接测试 URL：节点测速时经代理请求这个地址（照 v2rayNG 默认）
+  var testUrl by mutableStateOf(sp.getString("testUrl", DEFAULT_TEST_URL) ?: DEFAULT_TEST_URL)
+    private set
+  // 连接信息测试网址：出口检测页请求它，需返回含 IP 的 JSON
+  var exitUrl by mutableStateOf(sp.getString("exitUrl", DEFAULT_EXIT_URL) ?: DEFAULT_EXIT_URL)
     private set
   // 默认订阅源：内置节点会过期，留一个能“更新”就拉到新节点的地址
   var subUrl by mutableStateOf(sp.getString("subUrl", DEFAULT_SUB) ?: DEFAULT_SUB)
@@ -98,6 +106,8 @@ class SettingsRepo(ctx: Context) {
   fun updateLocalPort(v: String) { localPort = v; sp.edit().putString("localPort", v).apply() }
   fun updateSniffing(v: Boolean) { sniffing = v; sp.edit().putBoolean("sniffing", v).apply() }
   fun updateRouteOnly(v: Boolean) { routeOnly = v; sp.edit().putBoolean("routeOnly", v).apply() }
+  fun updateTestUrl(v: String) { testUrl = v; sp.edit().putString("testUrl", v).apply() }
+  fun updateExitUrl(v: String) { exitUrl = v; sp.edit().putString("exitUrl", v).apply() }
   fun updateSubUrl(v: String) {
     subUrl = v
     lastSubUpdate = 0L
@@ -343,6 +353,10 @@ fun SettingsScreen(repo: SettingsRepo, onBack: () -> Unit) {
       }
       HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
       TextRow("本地监听端口", repo.localPort, "默认 10808", numeric = true) { repo.updateLocalPort(it) }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      TextRow("真连接测试 URL", repo.testUrl, "节点测速经代理请求此地址，返回 2xx 才算可用") { repo.updateTestUrl(it) }
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+      TextRow("连接信息测试网址", repo.exitUrl, "出口检测请求此地址，需返回含 IP 的 JSON") { repo.updateExitUrl(it) }
     }
 
     Spacer(Modifier.height(24.dp))

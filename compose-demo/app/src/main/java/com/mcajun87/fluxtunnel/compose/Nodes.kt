@@ -174,6 +174,8 @@ fun NodesScreen(onBack: () -> Unit) {
   }
 
   val realMode = Engine.running
+  val repo = remember { SettingsRepo(ctx) }
+  val testUrl = repo.testUrl.ifBlank { SettingsRepo.DEFAULT_TEST_URL }
 
   fun runTest(tcpOnly: Boolean = false) {
     if (testing) return
@@ -192,7 +194,7 @@ fun NodesScreen(onBack: () -> Unit) {
           else async {
             sem.withPermit {
               val ms = if (deep)
-                Controller.delay(clashName!!, timeoutMs = 3000).toInt()
+                Controller.delay(clashName!!, url = testUrl, timeoutMs = 3000).toInt()
               else
                 NativeBridge.ping(n.server, n.port, 2500)
               results[NodeStore.key(n)] = ms

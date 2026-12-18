@@ -39,32 +39,52 @@ data class ExitInfo(
   val region: String,
   val city: String,
   val isp: String,
-  val ms: Long
+  val ms: Long,
+  /** Cloudflare meta 里的边缘节点三字码（如 LHR），其它接口为空 */
+  val colo: String = ""
 )
 
+/** 从测试网址里取主机名，页面上展示用 */
+fun exitHost(url: String): String =
+  url.substringAfter("://", url).substringBefore("/").ifBlank { "测试网址" }
+
 /**
- * 走本地 mixed 端口（内核的 http 代理）请求 api.ip.sb/geoip。
+ * 走本地 mixed 端口（内核的 http 代理）请求“连接信息测试网址”。
  * 走代理而不是直连，才能看到“用户实际出网的那个 IP”。
+ * 兼容两种返回：Cloudflare speed meta（clientIp/asOrganization/colo）和老 ip.sb（ip/isp）。
  */
-private fun probe(port: Int): Result<ExitInfo> = runCatching {
+private fun probe(port: Int, url: String): Result<ExitInfo> = runCatching {
   val proxy = java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", port))
-  val conn = java.net.URL("https://api.ip.sb/geoip").openConnection(proxy) as javax.net.ssl.HttpsURLConnection
+  val conn = java.net.URL(url).openConnection(proxy) as javax.net.ssl.HttpsURLConnection
   conn.connectTimeout = 10000
   conn.readTimeout = 12000
-  conn.setRequestProperty("User-Agent", "curl/8.5.0")
+  conn.setRequestProperty(
+    "User-Agent",
+    "Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+  )
   conn.setRequestProperty("Accept", "application/json")
+  // speed.cloudflare.com/meta 不带 Referer 会回 403；取网址自己的 origin 当 Referer
+  val schemeEnd = url.indexOf("://")
+  if (schemeEnd > 0) {
+    val slash = url.indexOf('/', schemeEnd + 3)
+    conn.setRequestProperty("Referer", if (slash > 0) url.substring(0, slash + 1) else "$url/")
+  }
   val t0 = System.currentTimeMillis()
   val body = conn.inputStream.bufferedReader().use { it.readText() }
   val ms = System.currentTimeMillis() - t0
   runCatching { conn.disconnect() }
   val o = org.json.JSONObject(body)
+  val colo = o.optJSONObject("colo")?.optString("iata", "") ?: o.optString("colo", "")
   ExitInfo(
-    ip = o.optString("ip", "?"),
+    ip = o.optString("ip", "").ifBlank { o.optString("clientIp", "?") },
     country = o.optString("country", "?"),
     region = o.optString("region", ""),
     city = o.optString("city", ""),
-    isp = o.optString("isp", "").ifBlank { o.optString("organization", "") },
-    ms = ms
+    isp = o.optString("isp", "")
+      .ifBlank { o.optString("organization", "") }
+      .ifBlank { o.optString("asOrganization", "") },
+    ms = ms,
+    colo = colo
   )
 }
 
@@ -76,14 +96,17 @@ fun ExitScreen(onBack: () -> Unit) {
   var err by remember { mutableStateOf<String?>(null) }
   var tick by remember { mutableStateOf(0) }
   val ctx = androidx.compose.ui.platform.LocalContext.current
-  val port = remember { SettingsRepo(ctx).localPort.toIntOrNull() ?: 10808 }
+  val repo = remember { SettingsRepo(ctx) }
+  val port = remember { repo.localPort.toIntOrNull() ?: 10808 }
+  val url = repo.exitUrl.ifBlank { SettingsRepo.DEFAULT_EXIT_URL }
+  val host = exitHost(url)
   val running = Engine.running
 
-  LaunchedEffect(tick, running) {
+  LaunchedEffect(tick, running, url) {
     if (!running) return@LaunchedEffect
     loading = true
     err = null
-    val r = withContext(Dispatchers.IO) { probe(port) }
+    val r = withContext(Dispatchers.IO) { probe(port, url) }
     r.onSuccess { info = it }.onFailure { err = it.message ?: "请求失败" }
     loading = false
   }
@@ -94,7 +117,7 @@ fun ExitScreen(onBack: () -> Unit) {
       Column(Modifier.weight(1f)) {
         Text("出口检测", style = MaterialTheme.typography.headlineSmall)
         Text(
-          if (running) "经 127.0.0.1:$port 走隧道请求 api.ip.sb/geoip" else "启动内核后才能检测",
+          if (running) "经 127.0.0.1:$port 走隧道请求 $host" else "启动内核后才能检测",
           style = MaterialTheme.typography.bodySmall,
           color = cs.onSurfaceVariant
         )
@@ -150,7 +173,13 @@ fun ExitScreen(onBack: () -> Unit) {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-          info?.let { "ISP ${it.isp.ifBlank { "未知" }} · 往返 ${it.ms} ms" } ?: "",
+          info?.let {
+            listOfNotNull(
+              "ISP ${it.isp.ifBlank { "未知" }}",
+              it.colo.takeIf { c -> c.isNotBlank() }?.let { c -> "CF 边缘 $c" },
+              "往返 ${it.ms} ms"
+            ).joinToString(" · ")
+          } ?: "",
           style = MaterialTheme.typography.bodySmall,
           color = cs.onPrimaryContainer.copy(alpha = 0.85f)
         )
