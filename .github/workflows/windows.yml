@@ -28,57 +28,68 @@ jobs:
         with:
           workspaces: ". -> target"
 
-      - name: Download mihomo engine
+      - name: Core tests
+        run: cargo test -p flux-core
+
+      # 原生桌面版：Rust + egui/eframe（OpenGL），不是 Tauri / WebView 网页壳
+      - name: Build native desktop app
+        run: cargo build --release -p flux-desktop
+
+      - name: Download mihomo engine and Country.mmdb
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "crates/flux-app/resources/engine" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist/windows" | Out-Null
           Invoke-WebRequest -Uri "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/mihomo-windows-amd64-compatible-v1.19.34.zip" `
             -OutFile "mihomo.zip"
           Expand-Archive -Path "mihomo.zip" -DestinationPath "mihomo" -Force
           $src = Get-ChildItem -Path "mihomo" -Filter *.exe | Select-Object -First 1
-          Copy-Item -LiteralPath $src.FullName -Destination "crates/flux-app/resources/engine/mihomo.exe" -Force
+          Copy-Item -LiteralPath $src.FullName -Destination "dist/windows/mihomo.exe" -Force
           Invoke-WebRequest -Uri "https://github.com/Loyalsoldier/geoip/releases/latest/download/Country.mmdb" `
-            -OutFile "crates/flux-app/resources/engine/Country.mmdb"
+            -OutFile "dist/windows/Country.mmdb"
 
-      - name: Download Xray sidecar
-        shell: pwsh
-        run: |
-          Invoke-WebRequest -Uri "https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip" `
-            -OutFile "xray.zip"
-          Expand-Archive -Path "xray.zip" -DestinationPath "xray" -Force
-          $src = Get-ChildItem -Path "xray" -Filter xray.exe | Select-Object -First 1
-          Copy-Item -LiteralPath $src.FullName -Destination "crates/flux-app/resources/engine/xray.exe" -Force
-
-      - name: Core tests
-        run: cargo test -p flux-core
-
-      - name: Build Windows installer
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: crates/flux-app
-          args: --bundles nsis
-
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: fluxtunnel-windows
-          path: |
-            target/release/bundle/nsis/*.exe
-            crates/flux-app/target/release/bundle/nsis/*.exe
-          if-no-files-found: warn
-
-      - name: Resolve version
-        id: version
+      - name: Package Windows portable zip
+        id: package
         shell: pwsh
         run: |
           $line = Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1
           if (-not $line) { throw "version not found in Cargo.toml" }
           $version = $line.Matches[0].Groups[1].Value
-          $conf = Get-Content -LiteralPath "crates/flux-app/tauri.conf.json" -Raw | ConvertFrom-Json
-          if ($conf.version -ne $version) { throw "tauri.conf.json version $($conf.version) does not match Cargo.toml $version" }
+          Copy-Item -LiteralPath "target/release/flux-desktop.exe" -Destination "dist/windows/FluxTunnel.exe" -Force
+          $readme = @(
+            "FluxTunnel $version - Windows native desktop client (x64)",
+            "Rust + egui/eframe (OpenGL). Native software, NOT a web page / WebView / Electron / Tauri shell.",
+            "",
+            "How to run:",
+            "  1. Extract the whole folder somewhere, e.g. D:\FluxTunnel",
+            "  2. Keep FluxTunnel.exe, mihomo.exe and Country.mmdb in the SAME folder",
+            "  3. Double-click FluxTunnel.exe",
+            "",
+            "Files:",
+            "  FluxTunnel.exe  - the app (double-click to run)",
+            "  mihomo.exe      - proxy engine v1.19.34 (started automatically by the app)",
+            "  Country.mmdb    - GeoIP database for GEOIP rules",
+            "",
+            "Features: Home (current exit node, live speed chart, proxy mode, system proxy switch),",
+            "Nodes (search, real-delay speed test, pick fastest), Subscriptions (add/update/delete,",
+            "mirror fallback), Connections, Rules, Logs, Settings (ports, route preset, test URLs,",
+            "light/dark theme).",
+            "",
+            "Data folder: %APPDATA%\fluxtunnel-native",
+            "Engine override: set environment variable FLUXTUNNEL_ENGINE to a mihomo.exe path."
+          )
+          Set-Content -LiteralPath "dist/windows/README.txt" -Value $readme -Encoding UTF8
+          $zip = "FluxTunnel_${version}_windows_x64.zip"
+          Compress-Archive -Path "dist/windows/*" -DestinationPath $zip -Force
           "version=$version" >> $env:GITHUB_OUTPUT
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Upload portable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluxtunnel-windows-native
+          path: FluxTunnel_*_windows_x64.zip
+          if-no-files-found: error
 
       - name: Publish to Release
         if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
@@ -86,17 +97,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $version = "${{ steps.version.outputs.version }}"
+          $version = "${{ steps.package.outputs.version }}"
+          $zip = "${{ steps.package.outputs.zip }}"
           $tag = "v$version"
-          $exe = Get-ChildItem -Path "target/release/bundle/nsis","crates/flux-app/target/release/bundle/nsis" -Filter *.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $exe) { throw "installer not found" }
-          "installer: $($exe.FullName) $($exe.Length) bytes"
-          $notes = Get-Content -LiteralPath "docs/RELEASE_NOTES.md" -Raw
+          if (-not (Test-Path $zip)) { throw "zip not found: $zip" }
+          $notes = Get-Content -LiteralPath "docs/RELEASE_NOTES.md" -Raw -Encoding UTF8
           if (-not $notes) { throw "docs/RELEASE_NOTES.md is empty" }
           gh release view $tag 2>$null | Out-Null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag $exe.FullName --title "FluxTunnel $version — Windows + Android" --notes $notes
+            gh release create $tag $zip --title "FluxTunnel $version — Windows 原生桌面版 + Android" --notes $notes
           } else {
-            gh release upload $tag $exe.FullName --clobber
-            gh release edit $tag --title "FluxTunnel $version — Windows + Android" --notes $notes
+            gh release upload $tag $zip --clobber
+            gh release edit $tag --title "FluxTunnel $version — Windows 原生桌面版 + Android" --notes $notes
           }

@@ -1,10 +1,16 @@
 # FluxTunnel
 
-![FluxTunnel 首页](docs/home.png)
+![FluxTunnel 原生桌面版首页](docs/desktop-native/home-light.png)
 
-> Rust 重写的桌面代理客户端：**Clash Verge Rev 风格界面 + v2rayN 风格工作流**，主内核 [mihomo](https://github.com/MetaCubeX/mihomo)，可选 [Xray](https://github.com/XTLS/Xray-core) 侧车补位。
+> Rust 重写的代理客户端：**原生桌面版（Windows x64 / Ubuntu 22.04 amd64，Rust + egui/eframe，纯原生软件，不是网页壳）** + Android 版，主内核 [mihomo](https://github.com/MetaCubeX/mihomo)。
 
-FluxTunnel 是一个从零实现的 Tauri 2 + Rust 桌面应用，不套壳 Clash Verge Rev、也不调用 v2rayN。它自己解析订阅链接里的节点 URI，生成 mihomo 配置并驱动内核完成真实代理连接；mihomo 覆盖不到的协议再交给侧车 Xray 的 SOCKS 入口，两者进程独立、配置独立。
+**桌面端（`crates/flux-desktop`）**：纯 Rust + egui/eframe（OpenGL）原生 GUI，不含 Electron / Tauri / WebView / WebKit / Python。界面、系统代理（Windows 注册表 `Internet Settings` / GNOME `gsettings`）、订阅下载与镜像回退、真连接测速、节点切换、连接/规则查看、日志全部原生实现，详见 [crates/flux-desktop/README.md](crates/flux-desktop/README.md)。
+
+- Windows：`FluxTunnel_<version>_windows_x64.zip`（`FluxTunnel.exe` + `mihomo.exe` v1.19.34 + `Country.mmdb`，解压即用，`windows.yml` 在 windows-latest 上构建）
+- Ubuntu 22.04：`FluxTunnel_<version>_amd64.deb`（`crates/flux-desktop/build_deb.sh` 打包，内核位于 `/usr/lib/fluxtunnel/mihomo`）
+- 页面：首页 / 代理节点 / 订阅 / 连接 / 规则 / 日志 / 设置，浅色与深色主题
+
+> 历史说明：`crates/flux-app`（Tauri 2 + `ui/` 静态 HTML/JS 网页壳旧桌面版）已被 `crates/flux-desktop` 取代，下方旧功能列表仅对应旧版；新桌面版功能以 `crates/flux-desktop/README.md` 为准。
 
 默认订阅（可在「订阅」页修改）：
 
